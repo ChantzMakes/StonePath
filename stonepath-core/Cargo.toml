@@ -1,0 +1,13 @@
+[package]
+name = "stonepath-core"
+description = "Headless 2D/2.5D CAM library: geometry, operations, toolpaths, posts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+clipper2-rust.workspace = true
+thiserror.workspace = true

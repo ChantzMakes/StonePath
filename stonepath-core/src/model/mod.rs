@@ -1,0 +1,146 @@
+//! Project data model. Serialized as JSON in `*.stonepath.json`.
+//!
+//! All lengths are mm regardless of [`Project::units`]; `units` only controls
+//! how values are displayed and how import/export converts.
+
+mod op;
+mod tool;
+
+pub use op::*;
+pub use tool::*;
+
+use crate::geom::{P2, P3};
+use serde::{Deserialize, Serialize};
+
+/// File-format version written into every project.
+pub const PROJECT_FORMAT_VERSION: u32 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub format_version: u32,
+    pub units: Units,
+    #[serde(default)]
+    pub setups: Vec<Setup>,
+    #[serde(default)]
+    pub tools: Vec<Tool>,
+    #[serde(default)]
+    pub geometry: Vec<Profile>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            format_version: PROJECT_FORMAT_VERSION,
+            units: Units::Mm,
+            setups: Vec::new(),
+            tools: Vec::new(),
+            geometry: Vec::new(),
+        }
+    }
+}
+
+impl Project {
+    pub fn tool(&self, id: u32) -> Option<&Tool> {
+        self.tools.iter().find(|t| t.id == id)
+    }
+
+    pub fn profile(&self, id: u32) -> Option<&Profile> {
+        self.geometry.iter().find(|p| p.id == id)
+    }
+}
+
+/// Display / import-export units. Internal values are always mm.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Units {
+    #[default]
+    Mm,
+    Inch,
+}
+
+/// One imported 2D profile, lying in the model's Z = 0 plane.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub id: u32,
+    /// Source layer name (DXF layer), empty if none.
+    #[serde(default)]
+    pub layer: String,
+    pub shape: Shape,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum Shape {
+    /// Flattened chain. For closed profiles the closing edge is implicit and
+    /// orientation is normalized on import (outer CCW, holes CW).
+    Polyline { points: Vec<P2>, closed: bool },
+    /// Kept exact so Drill / Bore can use center + diameter directly.
+    Circle { center: P2, radius: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Setup {
+    pub name: String,
+    pub wcs_origin: WcsOrigin,
+    pub stock: Stock,
+    pub post: PostConfig,
+    #[serde(default)]
+    pub operations: Vec<Operation>,
+}
+
+/// Where the work coordinate system (G54) zero is placed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WcsOrigin {
+    /// Top face, min X, min Y corner of the stock.
+    StockTopFrontLeft,
+    /// Top face, XY center of the stock.
+    StockTopCenter,
+    /// Bottom face, min X, min Y corner of the stock.
+    StockBottomFrontLeft,
+    /// The drawing's own origin (model top = Z 0).
+    ModelOrigin,
+}
+
+/// Rectangular stock block, positioned in model coordinates.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stock {
+    /// Size along X, Y, Z.
+    pub size: P3,
+    /// Min-X, min-Y, min-Z corner of the stock in model coordinates.
+    /// The 2D model sits at Z = 0, so e.g. `z = -size.z + 0.5` leaves 0.5 mm
+    /// of stock above the model top.
+    pub min_corner: P3,
+}
+
+impl Stock {
+    pub fn top_z(&self) -> f64 {
+        self.min_corner.z + self.size.z
+    }
+    pub fn bottom_z(&self) -> f64 {
+        self.min_corner.z
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PostConfig {
+    pub kind: PostKind,
+    /// Decimal places for coordinates.
+    pub decimals: u8,
+    #[serde(default)]
+    pub line_numbers: bool,
+}
+
+impl Default for PostConfig {
+    fn default() -> Self {
+        Self {
+            kind: PostKind::Grbl,
+            decimals: 3,
+            line_numbers: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PostKind {
+    #[default]
+    Grbl,
+}

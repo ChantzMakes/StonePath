@@ -1,0 +1,102 @@
+//! Toolpath IR. Operations emit this; only `post` turns it into G-code text.
+
+use crate::geom::{P2, P3};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MoveKind {
+    Rapid,
+    Feed,
+    Plunge,
+    Ramp,
+    LeadIn,
+    LeadOut,
+    /// Vertical move up at rapid.
+    Retract,
+}
+
+impl MoveKind {
+    /// Rapid-traverse moves (no feed rate).
+    pub fn is_rapid(self) -> bool {
+        matches!(self, MoveKind::Rapid | MoveKind::Retract)
+    }
+}
+
+/// One segment, ending at `to`. Arcs lie in XY; a Z change along an arc
+/// makes it helical.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum Seg {
+    Line { to: P3 },
+    Arc { to: P3, center: P2, cw: bool },
+}
+
+impl Seg {
+    pub fn end(&self) -> P3 {
+        match *self {
+            Seg::Line { to } | Seg::Arc { to, .. } => to,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Move {
+    pub kind: MoveKind,
+    pub seg: Seg,
+    /// mm/min; `None` for rapids.
+    pub feed: Option<f64>,
+}
+
+/// The operation's five heights as absolute Z values (same frame as the moves).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedHeights {
+    pub clearance: f64,
+    pub retract: f64,
+    pub feed: f64,
+    pub top: f64,
+    pub bottom: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Toolpath {
+    pub tool_id: u32,
+    pub rpm: f64,
+    pub op_name: String,
+    /// Kept with the path so the validator can enforce rapid rules.
+    pub heights: ResolvedHeights,
+    pub moves: Vec<Move>,
+}
+
+impl Toolpath {
+    /// Shift every coordinate (moves, arc centers, heights) by `-origin`.
+    pub fn to_frame(&self, origin: P3) -> Toolpath {
+        let p = |q: P3| P3::new(q.x - origin.x, q.y - origin.y, q.z - origin.z);
+        let c = |q: P2| P2::new(q.x - origin.x, q.y - origin.y);
+        let h = self.heights;
+        Toolpath {
+            heights: ResolvedHeights {
+                clearance: h.clearance - origin.z,
+                retract: h.retract - origin.z,
+                feed: h.feed - origin.z,
+                top: h.top - origin.z,
+                bottom: h.bottom - origin.z,
+            },
+            moves: self
+                .moves
+                .iter()
+                .map(|m| Move {
+                    seg: match m.seg {
+                        Seg::Line { to } => Seg::Line { to: p(to) },
+                        Seg::Arc { to, center, cw } => Seg::Arc {
+                            to: p(to),
+                            center: c(center),
+                            cw,
+                        },
+                    },
+                    ..*m
+                })
+                .collect(),
+            ..self.clone()
+        }
+    }
+}

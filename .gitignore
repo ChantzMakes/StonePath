@@ -1,0 +1,3 @@
+/target
+**/*.rs.bk
+*.nc.tmp

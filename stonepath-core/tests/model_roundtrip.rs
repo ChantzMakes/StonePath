@@ -1,0 +1,218 @@
+//! M0 acceptance: projects round-trip through JSON without loss.
+
+use stonepath_core::geom::{P2, P3};
+use stonepath_core::model::*;
+use stonepath_core::{ProjectError, project_from_json, project_to_json};
+
+fn roundtrip(p: &Project) -> Project {
+    let json = project_to_json(p);
+    let back = project_from_json(&json).expect("parse back");
+    assert_eq!(&back, p, "round-trip changed the project:\n{json}");
+    // Serializing again must be byte-identical (stable output for diffs).
+    assert_eq!(project_to_json(&back), json);
+    back
+}
+
+fn common(name: &str) -> OpCommon {
+    OpCommon {
+        name: name.into(),
+        tool_id: 1,
+        enabled: true,
+        heights: Heights {
+            bottom: HeightRef::new(HeightFrom::ModelTop, -6.0),
+            ..Heights::default()
+        },
+        passes: Passes {
+            max_stepdown: 2.0,
+            stepover: 2.4,
+            stock_to_leave_wall: 0.0,
+            stock_to_leave_floor: 0.0,
+            finishing_passes: 1,
+            finishing_stepover: 0.2,
+            direction: CutDirection::Climb,
+        },
+        linking: Linking {
+            lead_in: Lead::Arc {
+                radius: 2.0,
+                sweep: 90.0,
+            },
+            lead_out: Lead::Line { len: 1.0 },
+            ramp: Ramp::Helix {
+                dia: 4.0,
+                angle: 2.0,
+            },
+            stay_down_distance: 5.0,
+        },
+        geometry_refs: vec![1, 2],
+    }
+}
+
+/// One of every variant, so a serde mistake anywhere shows up here.
+fn full_project() -> Project {
+    let ops = vec![
+        Operation::Face(FaceOp {
+            common: common("face"),
+            pattern: FacePattern::Raster,
+            overhang: 3.0,
+            angle: 0.0,
+        }),
+        Operation::Contour2D(ContourOp {
+            common: common("contour"),
+            side: ContourSide::Outside,
+            tabs: Some(Tabs {
+                placement: TabPlacement::Count { count: 4 },
+                width: 5.0,
+                height: 1.5,
+                shape: TabShape::Rectangular,
+            }),
+            multiple_depths: true,
+        }),
+        Operation::Pocket2D(PocketOp {
+            common: common("pocket"),
+            smoothing: true,
+            min_ramp_dia: 1.0,
+        }),
+        Operation::Drill(DrillOp {
+            common: common("drill"),
+            diameter_filter: Some(DiameterRange { min: 3.0, max: 6.5 }),
+            cycle: DrillCycle::Peck { q: 1.5 },
+            dwell: 0.25,
+            canned_cycles: false,
+        }),
+        Operation::Bore(BoreOp {
+            common: common("bore"),
+            pitch: 1.0,
+            finishing_pass: true,
+        }),
+        Operation::Slot(SlotOp {
+            common: common("slot"),
+        }),
+        Operation::Trace(TraceOp {
+            common: common("trace"),
+        }),
+        Operation::Engrave(EngraveOp {
+            common: common("engrave"),
+            target: EngraveTarget::Width { width: 1.2 },
+        }),
+        Operation::Chamfer2D(ChamferOp {
+            common: common("chamfer"),
+            chamfer_width: 0.5,
+            tip_offset: 0.2,
+        }),
+        Operation::Adaptive2D(AdaptiveOp {
+            common: common("adaptive"),
+            optimal_load: 0.6,
+            min_cutting_radius: 0.5,
+        }),
+    ];
+
+    let tool = |id, kind| Tool {
+        id,
+        number: id,
+        name: format!("T{id}"),
+        kind,
+        diameter: 6.0,
+        flute_length: 20.0,
+        stickout: 30.0,
+        feeds: Feeds {
+            rpm: 18000.0,
+            cut: 800.0,
+            plunge: 200.0,
+            ramp: 400.0,
+        },
+    };
+
+    Project {
+        format_version: PROJECT_FORMAT_VERSION,
+        units: Units::Inch,
+        setups: vec![Setup {
+            name: "Setup 1".into(),
+            wcs_origin: WcsOrigin::StockTopFrontLeft,
+            stock: Stock {
+                size: P3::new(60.0, 40.0, 12.0),
+                min_corner: P3::new(-5.0, -5.0, -12.0),
+            },
+            post: PostConfig::default(),
+            operations: ops,
+        }],
+        tools: vec![
+            tool(1, ToolKind::FlatEndmill),
+            tool(2, ToolKind::BallEndmill),
+            tool(3, ToolKind::Chamfer { angle: 90.0 }),
+            tool(4, ToolKind::Drill { point_angle: 118.0 }),
+            tool(
+                5,
+                ToolKind::VBit {
+                    angle: 60.0,
+                    tip_dia: 0.1,
+                },
+            ),
+        ],
+        geometry: vec![
+            Profile {
+                id: 1,
+                layer: "OUTLINE".into(),
+                shape: Shape::Polyline {
+                    points: vec![
+                        P2::new(0.0, 0.0),
+                        P2::new(50.0, 0.0),
+                        P2::new(50.0, 30.0),
+                        P2::new(0.0, 30.0),
+                    ],
+                    closed: true,
+                },
+            },
+            Profile {
+                id: 2,
+                layer: "HOLES".into(),
+                shape: Shape::Circle {
+                    center: P2::new(25.0, 15.0),
+                    radius: 5.0,
+                },
+            },
+        ],
+    }
+}
+
+#[test]
+fn empty_project_round_trips() {
+    let p = roundtrip(&Project::default());
+    assert!(p.setups.is_empty() && p.tools.is_empty() && p.geometry.is_empty());
+}
+
+#[test]
+fn full_project_round_trips() {
+    let p = roundtrip(&full_project());
+    assert_eq!(p.setups[0].operations.len(), 10);
+}
+
+#[test]
+fn minimal_hand_written_json_uses_defaults() {
+    let p = project_from_json(r#"{ "format_version": 1, "units": "Mm" }"#).unwrap();
+    assert_eq!(p, Project::default());
+}
+
+#[test]
+fn enabled_defaults_to_true() {
+    let mut v: serde_json::Value = serde_json::from_str(&project_to_json(&full_project())).unwrap();
+    v["setups"][0]["operations"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("enabled");
+    let p = project_from_json(&v.to_string()).unwrap();
+    assert!(p.setups[0].operations[0].common().enabled);
+}
+
+#[test]
+fn newer_format_version_is_rejected() {
+    let err = project_from_json(r#"{ "format_version": 999, "units": "Mm" }"#).unwrap_err();
+    assert!(matches!(err, ProjectError::Version { found: 999, .. }));
+}
+
+#[test]
+fn sample_fixture_parses() {
+    let s = include_str!("fixtures/m0_sample.stonepath.json");
+    let p = project_from_json(s).unwrap();
+    roundtrip(&p);
+    assert_eq!(p.setups[0].operations[0].common().name, "Outer contour");
+}
