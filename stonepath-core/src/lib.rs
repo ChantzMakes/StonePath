@@ -12,6 +12,7 @@ pub mod link;
 pub mod model;
 pub mod ops;
 pub mod post;
+pub mod preview;
 pub mod toolpath;
 pub mod validate;
 

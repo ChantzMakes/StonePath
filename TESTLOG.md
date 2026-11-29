@@ -4,6 +4,9 @@ External and physical checks (plan §9). Newest first.
 
 | Date | Milestone | File | Check | Result |
 |---|---|---|---|---|
+| 2026-11-28 | M2 | app (browser dev mode) | Full M1 flow in the UI: import `m1_plate.dxf`, setup, tool, two contours (hole picked by clicking in the view), generate, export → exported `.nc` identical to golden; saved project identical to the M1 fixture; reopened project regenerates golden; stickout 3 mm → errors listed, export disabled | Pass |
+| 2026-11-28 | M2 | app (desktop, debug build) | Window opens; UI boots from embedded assets; real IPC `generate`/`outlines` match golden; window title tracks project | Pass |
+| — | M2 | app (desktop) | Native file dialogs: Import DXF, Open, Save, Save as, Export | **Pending — manual** |
 | 2026-11-28 | M1 | `stonepath-core/tests/golden/m1_plate.nc` | Independent G-code parse: outline ≥ 3 mm (tool r) from part edge, hole path r ≤ 2, Z levels −2/−4/−6, no low rapids, arc radii consistent | Pass |
 | 2026-11-28 | M1 | `stonepath-core/tests/golden/m1_plate.nc` | Open in CAMotics / NC Viewer | **Pending — manual** |
 | — | M1 | m1_plate | Air cut | Pending |

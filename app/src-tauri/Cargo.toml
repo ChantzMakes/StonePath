@@ -1,0 +1,39 @@
+[package]
+name = "stonepath-app"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "StonePath desktop app (Tauri shell around stonepath-core)"
+default-run = "stonepath-app"
+
+# Standalone workspace: the Tauri build needs the built frontend (../dist),
+# so it is kept out of the root workspace and its `cargo test` (decision D9).
+[workspace]
+
+[lib]
+name = "stonepath_app_lib"
+
+[[bin]]
+name = "stonepath-app"
+path = "src/main.rs"
+
+# Dev-only HTTP bridge so the UI can run in a plain browser (see README).
+[[bin]]
+name = "stonepath-bridge"
+path = "src/bin/bridge.rs"
+required-features = ["dev-bridge"]
+
+[features]
+dev-bridge = ["dep:tiny_http"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+stonepath-core = { path = "../../stonepath-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny_http = { version = "0.12", optional = true }

@@ -27,6 +27,9 @@ pub const ARC_RADIUS_TOL: f64 = 0.002;
 /// Miter limit passed to Clipper2 for `Join::Miter` (multiples of delta).
 pub const MITER_LIMIT: f64 = 2.0;
 
+/// Chord tolerance for drawing arcs in the viewer only (never used for G-code), mm.
+pub const PREVIEW_CHORD_TOL: f64 = 0.01;
+
 /// Convert millimetres to Clipper integer units.
 #[inline]
 pub fn to_clipper(v: f64) -> i64 {

@@ -185,9 +185,9 @@ Warnings shown in UI; errors prevent G-code export.
 - [x] Toolpath IR, validator, GRBL post, `stonepath-cli generate`.
 **Accept:** 50×30 rectangle with 10 mm hole, 6 mm flat tool, 6 mm deep in 2 mm steps → golden `.nc` matches; opens in CAMotics with correct cut.
 
-### M2 — Viewer app (week 2) — [ ]
-- Tauri app: import DXF, select profiles, create setup/tool/contour op via forms, three.js preview of paths (color by MoveKind), export `.nc`.
-- Project save/load.
+### M2 — Viewer app (week 2) — [x] done 2026-11-28 (native file dialogs still to be tried by hand — see TESTLOG.md)
+- [x] Tauri app: import DXF, select profiles, create setup/tool/contour op via forms, three.js preview of paths (color by MoveKind), export `.nc`.
+- [x] Project save/load.
 **Accept:** full M1 flow done in the UI without editing JSON.
 
 ### M3 — Pocket, Drill, Face, Tabs, Ramps (weeks 3–4) — [ ]

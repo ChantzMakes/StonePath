@@ -1,0 +1,206 @@
+{
+  "format_version": 1,
+  "units": "Mm",
+  "setups": [
+    {
+      "name": "Setup 1",
+      "wcs_origin": "StockTopFrontLeft",
+      "stock": {
+        "size": {
+          "x": 60.0,
+          "y": 40.0,
+          "z": 8.0
+        },
+        "min_corner": {
+          "x": -5.0,
+          "y": -5.0,
+          "z": -8.0
+        }
+      },
+      "post": {
+        "kind": "Grbl",
+        "decimals": 3,
+        "line_numbers": false
+      },
+      "operations": [
+        {
+          "type": "Contour2D",
+          "name": "Hole",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10.0
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5.0
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2.0
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0.0
+            },
+            "bottom": {
+              "from": "ModelTop",
+              "offset": -6.0
+            }
+          },
+          "passes": {
+            "max_stepdown": 2.0,
+            "stepover": 0.0,
+            "stock_to_leave_wall": 0.0,
+            "stock_to_leave_floor": 0.0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0.0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "Arc",
+              "radius": 1.0,
+              "sweep": 90.0
+            },
+            "lead_out": {
+              "type": "Arc",
+              "radius": 1.0,
+              "sweep": 90.0
+            },
+            "ramp": {
+              "type": "Plunge"
+            },
+            "stay_down_distance": 0.0
+          },
+          "geometry_refs": [
+            2
+          ],
+          "side": "Inside",
+          "tabs": null,
+          "multiple_depths": true
+        },
+        {
+          "type": "Contour2D",
+          "name": "Outline",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10.0
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5.0
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2.0
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0.0
+            },
+            "bottom": {
+              "from": "ModelTop",
+              "offset": -6.0
+            }
+          },
+          "passes": {
+            "max_stepdown": 2.0,
+            "stepover": 0.0,
+            "stock_to_leave_wall": 0.0,
+            "stock_to_leave_floor": 0.0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0.0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "Arc",
+              "radius": 2.0,
+              "sweep": 90.0
+            },
+            "lead_out": {
+              "type": "Arc",
+              "radius": 2.0,
+              "sweep": 90.0
+            },
+            "ramp": {
+              "type": "Plunge"
+            },
+            "stay_down_distance": 0.0
+          },
+          "geometry_refs": [
+            1
+          ],
+          "side": "Outside",
+          "tabs": null,
+          "multiple_depths": true
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "id": 1,
+      "number": 1,
+      "name": "6 mm flat endmill (PLACEHOLDER feeds - set your own)",
+      "kind": {
+        "type": "FlatEndmill"
+      },
+      "diameter": 6.0,
+      "flute_length": 20.0,
+      "stickout": 30.0,
+      "feeds": {
+        "rpm": 10000.0,
+        "cut": 300.0,
+        "plunge": 100.0,
+        "ramp": 150.0
+      }
+    }
+  ],
+  "geometry": [
+    {
+      "id": 1,
+      "layer": "0",
+      "shape": {
+        "type": "Polyline",
+        "points": [
+          {
+            "x": 0.0,
+            "y": 0.0
+          },
+          {
+            "x": 50.0,
+            "y": 0.0
+          },
+          {
+            "x": 50.0,
+            "y": 30.0
+          },
+          {
+            "x": 0.0,
+            "y": 30.0
+          }
+        ],
+        "closed": true
+      }
+    },
+    {
+      "id": 2,
+      "layer": "0",
+      "shape": {
+        "type": "Circle",
+        "center": {
+          "x": 25.0,
+          "y": 15.0
+        },
+        "radius": 5.0
+      }
+    }
+  ]
+}

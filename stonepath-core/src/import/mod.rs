@@ -35,7 +35,7 @@ impl Default for ImportOptions {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct ImportResult {
     pub profiles: Vec<Profile>,
     /// mm per drawing unit that was applied.

@@ -1,5 +1,23 @@
 # Changelog
 
+## M2 — Viewer app (2026-11-28)
+
+- `app/`: Tauri 2 desktop app with a TypeScript + three.js UI (no UI framework).
+  - Import DXF (with units choice for unitless files), profile list, click-to-select outlines.
+  - Setup form with "fit stock to geometry", WCS origin choice; tool form (no default feeds);
+    2D Contour form (side guessed from geometry, depth, stepdowns, stock to leave, finishing
+    passes, arc/line leads, heights); operation list with enable, reorder, edit, delete.
+  - Generate → preview colored by move kind (toggle per kind, top/iso views), issues list,
+    Export G-code only when the validator reports no errors and the preview is current.
+  - New / Open / Save / Save as for `*.stonepath.json`; window title shows unsaved changes.
+- File dialogs and file I/O live in Rust commands; the page has no filesystem permissions.
+- Dev bridge (`--features dev-bridge`): the same command layer over local HTTP so the UI runs
+  and can be tested in a plain browser.
+- `stonepath-core::preview`: toolpaths and profiles flattened for display
+  (`tol::PREVIEW_CHORD_TOL`, never used for G-code). `ImportResult` is now `Serialize`.
+- Tests: 3 command-layer tests (golden through the app layer), 12 UI tests — including
+  rebuilding the M1 fixture exactly from form values.
+
 ## M1 — DXF → 2D Contour → GRBL (2026-11-28)
 
 - `import`: own ASCII DXF reader (LINE, ARC, CIRCLE, ELLIPSE, LWPOLYLINE with bulges,
