@@ -1,5 +1,5 @@
 import "./style.css";
-import { createBackend, type Backend } from "./backend";
+import { createBackend, type Backend, type SenderProfile } from "./backend";
 import {
   addToLibrary,
   estimateSummary,
@@ -12,6 +12,7 @@ import {
   mergeLibraries,
   toolFromLibrary,
   type MachineValues,
+  postForStoneSender,
   type ToolLibrary,
 } from "./library";
 import { renderForm, type FieldSpec, type FormHandle, type RawValues, type Values } from "./forms";
@@ -481,6 +482,24 @@ const setupSpecs: FieldSpec[] = [
       ["2", "2"],
     ],
   },
+  {
+    key: "post_kind",
+    label: "G-code for",
+    type: "select",
+    options: [
+      ["Grbl", "GRBL, any sender (M0 tool changes)"],
+      ["StoneSender", "GRBL for StoneSender (guided tool changes)"],
+    ],
+  },
+  {
+    key: "spin_up_secs",
+    label: "Spindle spin-up pause",
+    type: "number",
+    unit: "s",
+    min: 0,
+    optional: true,
+    hint: "G4 pause after each spindle start; blank or 0 = none",
+  },
 ];
 
 let setupForm: FormHandle | null = null;
@@ -491,7 +510,14 @@ function renderSetup() {
   const host = h("div", { className: "form" });
   const initial: Partial<SetupValues> = s
     ? setupToValues(s)
-    : { name: "Setup 1", wcs_origin: "StockTopFrontLeft", top_above: 0, decimals: 3 };
+    : {
+        name: "Setup 1",
+        wcs_origin: "StockTopFrontLeft",
+        top_above: 0,
+        decimals: 3,
+        post_kind: S.project.setups[0]?.post.kind ?? "Grbl",
+        spin_up_secs: S.project.setups[0]?.post.spin_up_secs ?? 0,
+      };
   const margin = h("input", { type: "text", value: "5", className: "short", inputMode: "decimal", id: "stock-margin" });
   margin.setAttribute("aria-label", "Stock margin");
   const fit = () => {
@@ -510,6 +536,7 @@ function renderSetup() {
     const v = setupForm!.read();
     if (!v) return;
     const vals = { ...(v as unknown as SetupValues), decimals: Number(v.decimals) };
+    if (Number.isNaN(vals.spin_up_secs)) vals.spin_up_secs = 0;
     S.project.setups[s ? S.setupIndex : 0] = setupFromValues(vals, s?.operations ?? []);
     drafts.delete("setup");
     changed();
@@ -594,34 +621,105 @@ const machineSpecs: FieldSpec[] = [
     type: "number",
     unit: "s",
     min: 0,
-    hint: "Allowed for each manual tool change (M0 pause)",
+    hint: "Allowed for each manual tool change",
   },
+  { key: "travel_x", label: "Travel X", type: "number", unit: "mm", gt: 0, optional: true, hint: "Blank = job size not checked" },
+  { key: "travel_y", label: "Travel Y", type: "number", unit: "mm", gt: 0, optional: true },
+  { key: "travel_z", label: "Travel Z", type: "number", unit: "mm", gt: 0, optional: true },
 ];
+
+/** A StoneSender profile filled into the machine form, not yet saved. */
+let senderPending: SenderProfile | null = null;
 
 function renderMachine() {
   const m = S.project.machine;
   const host = h("div", { className: "form" });
   const form = draftForm("machine", host, machineSpecs, machineToValues(m));
+  const chooser = h("div", { className: "chooser" });
   const save = () => {
     const v = form.read() as unknown as MachineValues | null;
     if (!v) return;
-    const next = machineFromValues(v);
+    const pending = senderPending;
+    const from = pending?.machine ? { ...pending.machine, profile: pending.name } : m;
+    const next = machineFromValues(v, from);
     const err = machineCheck(next);
     if (err) return toast(err, "error");
     S.project.machine = next;
+    senderPending = null;
     drafts.delete("machine");
+    let msg = "Machine limits saved — generate again to update the cycle time";
+    if (pending && next.profile) {
+      // The job is for StoneSender: post every setup in its flavour.
+      for (const st of S.project.setups) st.post = postForStoneSender(st.post, pending.spin_up_secs);
+      const n = S.project.setups.length;
+      const pause = pending.spin_up_secs > 0 ? `, ${pending.spin_up_secs} s spin-up pause` : "";
+      if (n) msg = `Machine set from "${next.profile}"; ${n === 1 ? "the setup posts" : `all ${n} setups post`} for StoneSender${pause}`;
+    }
     changed();
-    toast("Machine limits saved — generate again to update the cycle time");
+    toast(msg);
   };
+  const use = (p: SenderProfile) => {
+    if (!p.machine) return;
+    const v = machineToValues(p.machine);
+    for (const k of ["rapid_xy", "rapid_z", "accel_xy", "accel_z", "junction_deviation", "travel_x", "travel_y", "travel_z"] as const)
+      form.set(k, String(v[k]));
+    senderPending = p;
+    chooser.replaceChildren();
+    const tc = Number(form.raw().tool_change_secs);
+    toast(
+      tc >= 0 && form.raw().tool_change_secs !== ""
+        ? `Filled from "${p.name}" — check the values, then save`
+        : `Filled from "${p.name}" — enter a tool change time (StoneSender has none), then save`,
+    );
+  };
+  const row = (p: SenderProfile) =>
+    h(
+      "div",
+      { className: "chooser-row" },
+      h("span", { textContent: p.name + (p.active ? " (current in StoneSender)" : "") }),
+      p.machine ? button("Use", () => use(p)) : h("span", { className: "note", textContent: p.error ?? "" }),
+    );
+  const fromFile = async () => {
+    try {
+      const p = await backend.importSenderProfile();
+      if (!p) return;
+      if (!p.machine) return toast(p.error ?? "Not a usable StoneSender profile", "error");
+      use(p);
+    } catch (e) {
+      toast(String(e), "error");
+    }
+  };
+  const fileButton = button("From a file…", () => void fromFile(), {
+    title: "A profile exported from StoneSender (.cncprofile.json)",
+  });
+  const openChooser = async () => {
+    try {
+      const r = await backend.stonesenderProfiles();
+      chooser.replaceChildren(
+        r.profiles.length
+          ? h("p", { className: "note", textContent: "StoneSender profiles on this computer:" })
+          : h("p", {
+              className: "note",
+              textContent: `No StoneSender profiles found${r.dir ? ` in ${r.dir}` : ""}. Export one from StoneSender and pick the file.`,
+            }),
+        ...r.profiles.map(row),
+        h("div", { className: "buttons" }, fileButton, button("Cancel", () => chooser.replaceChildren())),
+      );
+    } catch (e) {
+      toast(String(e), "error");
+    }
+  };
+  const note = m?.profile
+    ? `From StoneSender profile "${m.profile}". Used for the cycle-time estimate, simulation speed and the job-size check.`
+    : m
+      ? "Used for the cycle-time estimate, simulation speed and (with the travel set) the job-size check."
+      : "Not set: cycle time covers cutting only. Import your StoneSender profile or copy your controller's settings — StonePath has no defaults.";
   section(
     "sec-machine",
     "Machine",
-    h("p", {
-      className: "note",
-      textContent: m
-        ? "Used for the cycle-time estimate and simulation speed only."
-        : "Not set: cycle time covers cutting only. Copy your controller's settings — StonePath has no defaults.",
-    }),
+    h("p", { className: "note", textContent: note }),
+    h("div", { className: "buttons" }, button("Import from StoneSender…", () => void openChooser())),
+    chooser,
     host,
     h(
       "div",
@@ -630,6 +728,7 @@ function renderMachine() {
       m
         ? button("Remove", () => {
             delete S.project.machine;
+            senderPending = null;
             drafts.delete("machine");
             changed();
           })

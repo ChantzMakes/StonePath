@@ -56,6 +56,12 @@ describe("form values → Rust schema", () => {
       top_above: 0,
       decimals: 3,
     });
+    expect(s.post).toEqual({ kind: "Grbl", decimals: 3, line_numbers: false });
+    // The post choice and spin-up pause round-trip through the form values.
+    const ss = setupFromValues({ ...setupToValues(s), post_kind: "StoneSender", spin_up_secs: 4 });
+    expect(ss.post).toEqual({ kind: "StoneSender", decimals: 3, line_numbers: false, spin_up_secs: 4 });
+    expect(setupToValues(ss)).toMatchObject({ post_kind: "StoneSender", spin_up_secs: 4 });
+    expect(setupFromValues({ ...setupToValues(ss), spin_up_secs: 0 }).post.spin_up_secs).toBeUndefined();
     const common: Omit<ContourValues, "name" | "side" | "lead_size"> = {
       tool_id: 1,
       direction: "Climb",

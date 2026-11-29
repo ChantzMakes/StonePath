@@ -17,6 +17,7 @@ pub mod ops;
 pub mod post;
 pub mod preview;
 pub mod sim;
+pub mod stonesender;
 pub mod toolpath;
 pub mod validate;
 

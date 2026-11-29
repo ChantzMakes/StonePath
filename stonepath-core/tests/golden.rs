@@ -56,6 +56,11 @@ fn m3_part() {
 }
 
 #[test]
+fn m7_stonesender() {
+    golden("m7_stonesender");
+}
+
+#[test]
 fn m6_adaptive() {
     golden("m6_adaptive");
 }

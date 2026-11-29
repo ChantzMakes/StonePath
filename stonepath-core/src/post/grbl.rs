@@ -1,16 +1,28 @@
-//! GRBL 1.1 post.
+//! GRBL 1.1 post, plain or for StoneSender.
 //!
 //! - G21 / G90 / G94 / G17, G54. Arcs as G2/G3 with incremental I/J.
-//! - GRBL has no tool changer: tool changes are `M5`, a comment and `M0`.
 //! - Rapids are never diagonal in Z: Z first when going up, XY first when
 //!   going down (the validator assumes exactly this).
+//! - Plain: GRBL has no tool changer, so tool changes are `M5`, a comment and
+//!   `M0`.
+//! - StoneSender (decision D41): `;stonesender` header records (job, stock,
+//!   tools, operations) that StoneSender reads for its simulation, checks and
+//!   job display; the first tool is `Tn` (already in the spindle), later
+//!   tools `M5` + `Tn M6`. StoneSender stops before each M6, guides the
+//!   change (re-probing Z) and never sends M6 to the controller.
+//! - Optional `G4` pause after each spindle start (`spin_up_secs`).
 
-use super::{Post, PostError, fmt_fixed, fmt_trim, sanitize_comment};
+use super::{Post, PostError, clean_text, fmt_fixed, fmt_trim, sanitize_comment};
+use crate::cam::wcs_origin;
 use crate::geom::P3;
 use crate::model::{Setup, Tool, ToolKind, WcsOrigin};
 use crate::toolpath::{Seg, Toolpath};
+use serde_json::{Value, json};
 
-pub struct Grbl;
+pub struct Grbl {
+    /// Write StoneSender's header and `M6` tool changes.
+    pub stonesender: bool,
+}
 
 /// Max characters inside a comment (GRBL's line buffer is small).
 const COMMENT_MAX: usize = 70;
@@ -34,6 +46,17 @@ impl Emitter {
             *n += 10;
         }
         self.out.push_str(s);
+        self.out.push('\n');
+    }
+
+    /// One StoneSender header record: `;stonesender {"v":1,…}`. Semicolon
+    /// comments are stripped by StoneSender and ignored by GRBL.
+    fn meta(&mut self, mut rec: Value) {
+        if let Value::Object(m) = &mut rec {
+            m.insert("v".into(), json!(1));
+        }
+        self.out.push_str(";stonesender ");
+        self.out.push_str(&rec.to_string());
         self.out.push('\n');
     }
 
@@ -158,6 +181,44 @@ fn tool_desc(t: &Tool, dec: usize) -> String {
     )
 }
 
+/// Header numbers: mm, 4 decimals.
+fn r4(v: f64) -> f64 {
+    (v * 1e4).round() / 1e4
+}
+
+/// StoneSender tool record (its tool kinds: flat, ball, vbit, engraver, drill).
+fn tool_record(t: &Tool) -> Value {
+    let (kind, angle, tip) = match t.kind {
+        ToolKind::FlatEndmill => ("flat", None, None),
+        ToolKind::BallEndmill => ("ball", None, None),
+        ToolKind::VBit { angle, tip_dia } if tip_dia > 0.01 => {
+            ("engraver", Some(angle), Some(tip_dia))
+        }
+        ToolKind::VBit { angle, .. } => ("vbit", Some(angle), None),
+        ToolKind::Chamfer { angle } => ("vbit", Some(angle), None),
+        ToolKind::Drill { point_angle } => ("drill", Some(point_angle), None),
+    };
+    let mut r = json!({
+        "kind": "tool",
+        "number": t.number,
+        "type": kind,
+        "diameter": r4(t.diameter),
+        "fluteLength": r4(t.flute_length),
+        "stickout": r4(t.stickout),
+    });
+    if let Some(a) = angle {
+        r["angle"] = json!(r4(a.clamp(5.0, 179.0)));
+    }
+    if let Some(d) = tip {
+        r["tipDiameter"] = json!(r4(d));
+    }
+    let name: String = clean_text(&t.name).trim().chars().take(200).collect();
+    if !name.is_empty() {
+        r["description"] = json!(name);
+    }
+    r
+}
+
 fn wcs_desc(w: WcsOrigin) -> &'static str {
     match w {
         WcsOrigin::StockTopFrontLeft => "stock top, front-left corner",
@@ -190,7 +251,47 @@ impl Post for Grbl {
         };
 
         // Header.
-        e.comment(&format!("StonePath {} - GRBL", env!("CARGO_PKG_VERSION")));
+        let mut seen = Vec::new();
+        for tp in paths {
+            if !seen.contains(&tp.tool_id) {
+                seen.push(tp.tool_id);
+            }
+        }
+        if self.stonesender {
+            let name: String = clean_text(&setup.name).trim().chars().take(200).collect();
+            e.meta(json!({
+                "kind": "job",
+                "generator": format!("StonePath {}", env!("CARGO_PKG_VERSION")),
+                "machine": "milling",
+                "units": "mm",
+                "program": name,
+                "wcs": 1,
+            }));
+            // Stock in work coordinates.
+            let (o, st) = (wcs_origin(setup), &setup.stock);
+            let min = [
+                st.min_corner.x - o.x,
+                st.min_corner.y - o.y,
+                st.min_corner.z - o.z,
+            ];
+            e.meta(json!({
+                "kind": "stock",
+                "min": [r4(min[0]), r4(min[1]), r4(min[2])],
+                "max": [r4(min[0] + st.size.x), r4(min[1] + st.size.y), r4(min[2] + st.size.z)],
+            }));
+            for &id in &seen {
+                e.meta(tool_record(tool_of(id)?));
+            }
+        }
+        let flavor = if self.stonesender {
+            "GRBL for StoneSender"
+        } else {
+            "GRBL"
+        };
+        e.comment(&format!(
+            "StonePath {} - {flavor}",
+            env!("CARGO_PKG_VERSION")
+        ));
         e.comment(&format!("Setup: {}", setup.name));
         e.comment(&format!("WCS G54: {}", wcs_desc(setup.wcs_origin)));
         let s = setup.stock.size;
@@ -201,12 +302,8 @@ impl Post for Grbl {
             fmt_trim(s.z, dec)
         ));
         e.comment("Tools:");
-        let mut seen = Vec::new();
-        for tp in paths {
-            if !seen.contains(&tp.tool_id) {
-                seen.push(tp.tool_id);
-                e.comment(&format!("  {}", tool_desc(tool_of(tp.tool_id)?, dec)));
-            }
+        for &id in &seen {
+            e.comment(&format!("  {}", tool_desc(tool_of(id)?, dec)));
         }
         e.comment("Operations:");
         for (i, tp) in paths.iter().enumerate() {
@@ -223,17 +320,32 @@ impl Post for Grbl {
 
         let mut current_tool: Option<u32> = None;
         let mut spindle: Option<String> = None;
-        for tp in paths {
+        for (i, tp) in paths.iter().enumerate() {
             let tool = tool_of(tp.tool_id)?;
+            if self.stonesender {
+                let name: String = clean_text(&tp.op_name).trim().chars().take(200).collect();
+                e.meta(json!({"kind": "op", "index": i, "name": name, "tool": tool.number}));
+            }
             if current_tool != Some(tool.id) {
-                if current_tool.is_some() {
-                    e.line("M5");
-                    spindle = None;
-                    e.comment(&format!("Tool change: {}", tool_desc(tool, dec)));
-                    e.comment("Change tool, re-zero Z, then resume");
-                    e.line("M0");
-                } else {
-                    e.comment(&format!("Tool: {}", tool_desc(tool, dec)));
+                match (current_tool.is_some(), self.stonesender) {
+                    (true, false) => {
+                        e.line("M5");
+                        spindle = None;
+                        e.comment(&format!("Tool change: {}", tool_desc(tool, dec)));
+                        e.comment("Change tool, re-zero Z, then resume");
+                        e.line("M0");
+                    }
+                    (true, true) => {
+                        e.line("M5");
+                        spindle = None;
+                        e.comment(&format!("Tool change: {}", tool_desc(tool, dec)));
+                        e.line(&format!("T{} M6", tool.number));
+                    }
+                    (false, false) => e.comment(&format!("Tool: {}", tool_desc(tool, dec))),
+                    (false, true) => {
+                        e.comment(&format!("Fit {} before starting", tool_desc(tool, dec)));
+                        e.line(&format!("T{}", tool.number));
+                    }
                 }
                 current_tool = Some(tool.id);
             }
@@ -241,6 +353,9 @@ impl Post for Grbl {
             let s = fmt_trim(tp.rpm, 0);
             if spindle.as_deref() != Some(s.as_str()) {
                 e.line(&format!("S{s} M3"));
+                if cfg.spin_up_secs > 0.0 {
+                    e.line(&format!("G4 P{}", fmt_trim(cfg.spin_up_secs, 3)));
+                }
                 spindle = Some(s);
             }
             for m in &tp.moves {

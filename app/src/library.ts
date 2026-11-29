@@ -1,7 +1,7 @@
 // Tool library (mirrors stonepath-core::library), machine-limit form values
 // and time formatting. Pure, so tests can pin them.
 
-import type { Estimate, Feeds, Machine, Tool, ToolKind } from "./model";
+import type { Estimate, Feeds, Machine, PostConfig, Tool, ToolKind } from "./model";
 
 export const LIBRARY_FORMAT_VERSION = 1;
 
@@ -119,24 +119,41 @@ export function freeToolNumber(tools: Tool[], want: number): number {
 
 // -------------------------------------------------------------- machine ----
 
-export type MachineValues = Machine;
+export interface MachineValues {
+  rapid_xy: number;
+  rapid_z: number;
+  accel_xy: number;
+  accel_z: number;
+  junction_deviation: number;
+  tool_change_secs: number;
+  /** Travel; NaN = not checked. */
+  travel_x: number;
+  travel_y: number;
+  travel_z: number;
+}
 
 /** No defaults: an unset machine shows empty fields. */
 export function machineToValues(m: Machine | undefined): MachineValues {
-  return (
-    m ?? {
-      rapid_xy: NaN,
-      rapid_z: NaN,
-      accel_xy: NaN,
-      accel_z: NaN,
-      junction_deviation: NaN,
-      tool_change_secs: NaN,
-    }
-  );
+  const e = m?.envelope;
+  return {
+    rapid_xy: m?.rapid_xy ?? NaN,
+    rapid_z: m?.rapid_z ?? NaN,
+    accel_xy: m?.accel_xy ?? NaN,
+    accel_z: m?.accel_z ?? NaN,
+    junction_deviation: m?.junction_deviation ?? NaN,
+    tool_change_secs: m?.tool_change_secs ?? NaN,
+    travel_x: e ? e[0] : NaN,
+    travel_y: e ? e[1] : NaN,
+    travel_z: e ? e[2] : NaN,
+  };
 }
 
-export function machineFromValues(v: MachineValues): Machine {
-  return {
+/** The travel is used only when all three are set. `from` is the machine the
+ * values were filled from (a StoneSender profile or the saved limits): its
+ * profile name is kept only if nothing but the tool change time changed. */
+export function machineFromValues(v: MachineValues, from?: Machine): Machine {
+  const travel = [v.travel_x, v.travel_y, v.travel_z];
+  const m: Machine = {
     rapid_xy: v.rapid_xy,
     rapid_z: v.rapid_z,
     accel_xy: v.accel_xy,
@@ -144,6 +161,26 @@ export function machineFromValues(v: MachineValues): Machine {
     junction_deviation: v.junction_deviation,
     tool_change_secs: v.tool_change_secs,
   };
+  if (travel.every((t) => t > 0)) m.envelope = travel as [number, number, number];
+  if (from?.profile && sameLimits(m, from)) m.profile = from.profile;
+  return m;
+}
+
+/** Same limits and travel (the tool change time aside). */
+export function sameLimits(a: Machine, b: Machine): boolean {
+  const keys = ["rapid_xy", "rapid_z", "accel_xy", "accel_z", "junction_deviation"] as const;
+  const ea = a.envelope?.join(",") ?? "";
+  const eb = b.envelope?.join(",") ?? "";
+  return keys.every((k) => a[k] === b[k]) && ea === eb;
+}
+
+/** A setup's post after importing a StoneSender profile: StoneSender's
+ * flavour, with the profile's spin-up pause. */
+export function postForStoneSender(post: PostConfig, spinUpSecs: number): PostConfig {
+  const next: PostConfig = { ...post, kind: "StoneSender" };
+  if (spinUpSecs > 0) next.spin_up_secs = spinUpSecs;
+  else delete next.spin_up_secs;
+  return next;
 }
 
 /** Same rule as `Machine::problems` in Rust (only the cross-field one). */

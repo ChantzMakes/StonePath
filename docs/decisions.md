@@ -359,3 +359,84 @@ locally.
   much to stay under `optimal_load`.
 - Planning time grows with pocket area / load. The 50 × 34 fixture plans in about 2 s
   optimized, and large pockets coarsen the raster.
+
+## D40 — How StonePath integrates with StoneSender (M7)
+
+What StoneSender takes in, from its repository (`src-tauri`, `crates/grbl-core`, `src/lib/job`,
+`fusion360/stonesender.cps`):
+- G-code files the user opens. There is no job format and no API. It also has no file
+  association, command-line argument or deep link.
+- An optional `;stonesender {json}` header, written by its Fusion 360 post. StoneSender
+  reads it for the job panel, the stock and tool display, and its checks.
+- `Tn M6` as a guided manual tool change (StoneSender stops, re-probes, then continues).
+  `M0` on plain GRBL is only a pause: GRBL can't jog in Hold, so Z can't be re-zeroed
+  there.
+- Machine profiles kept in its app data folder (one JSON file each, schema version 1), and
+  exported as `.cncprofile.json`.
+
+So StonePath:
+1. writes that G-code dialect (D41);
+2. reads the profiles rather than duplicating them (D42).
+
+The plain GRBL post stays the default for other senders.
+
+## D41 — StoneSender post flavour (M7)
+
+The plain GRBL emitter with a flag, not a second post. The motion is identical, so every
+check made on GRBL output still holds. In StoneSender mode:
+- Header records follow the Fusion post's shapes:
+  - `job` (generator, milling, mm, program = setup name, wcs 1);
+  - `stock` (min/max in work coordinates);
+  - one `tool` per tool used, in StoneSender's kinds:
+    - a V-bit with a tip is an `engraver`;
+    - a chamfer mill is a `vbit`;
+    - angles are clamped to 5–179;
+  - then an `op` record ahead of each operation's moves.
+- The first tool is `Tn` (already loaded), later ones `M5`, a comment, `Tn M6`.
+- The spin-up pause (`G4 P…`) belongs to both flavours. StoneSender's pre-flight asks for
+  it, and other senders benefit too.
+
+The text in comments and the header is limited to printable ASCII without `( ) ? ! ~ " \`.
+GRBL acts on `?`, `!` and `~` at once, even inside a comment, if a sender streams comments.
+Common symbols get spellings (`°` → deg, `Ø` → D, `"` → in) instead of `?`, which was itself
+unsafe.
+
+## D42 — StoneSender profile import (M7)
+
+Read from a profile:
+- `motion.maxRate`: X/Y take the smaller of the two;
+- `motion.acceleration`: likewise;
+- `motion.junctionDeviation`;
+- `geometry.envelope`;
+- `spindle.spinUpDelaySec`.
+
+Everything else is ignored. Other schema versions are refused with a clear message.
+Laser and rotary profiles are refused, since StonePath makes router jobs. Combo profiles are
+accepted.
+
+StoneSender has no tool change time, so StonePath keeps its own and asks for it.
+
+Where the logic lives:
+- `stonepath-core` only parses text;
+- the app finds StoneSender's folder: Tauri's app data dir for
+  `com.chantzmakes.stonesender` (`%APPDATA%`, `~/Library/Application Support`,
+  `$XDG_DATA_HOME` or `~/.local/share`).
+
+The import fills the form instead of saving straight away, so the user sees the values
+first. `Machine.profile` keeps the profile name only while the limits and travel still match
+it.
+
+`envelope` drives a warning when the job's X, Y or Z span is larger than the travel. The
+span counts arc extremes. Where the job sits depends on the work zero set at the machine, so
+only the size can be checked here; StoneSender checks the real position.
+
+## D43 — Known M7 limitations
+
+- No "Send to StoneSender" button. StoneSender can't receive a file from another program
+  yet: it has no file association, command-line argument or deep link. That work belongs in
+  StoneSender. Meanwhile the user exports the `.nc` and opens it there.
+- The profile is copied, not linked. If the profile changes in StoneSender, import it again.
+- Tool numbers in the header are StonePath's. StoneSender compares them with its own tool
+  library and warns on a mismatch; it does not change them.
+- The `program` field is the setup's name. Each setup is its own job (one `.nc` per setup).
+- The job-size check compares spans only (see D42).

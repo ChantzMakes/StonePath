@@ -5,7 +5,7 @@
 // downloads.
 
 import type { ToolLibrary } from "./library";
-import type { GenerateResponse, ImportResult, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
+import type { GenerateResponse, ImportResult, Machine, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
 
 export interface Imported {
   name: string;
@@ -21,6 +21,23 @@ export interface LoadedLibrary {
   /** Where the library is kept (shown to the user). */
   path: string;
   library: ToolLibrary;
+}
+
+/** A StoneSender machine profile offered for import. */
+export interface SenderProfile {
+  id: string;
+  name: string;
+  /** StoneSender's current profile. */
+  active: boolean;
+  /** Null when the profile can't be used (see `error`). tool_change_secs is 0. */
+  machine: Machine | null;
+  spin_up_secs: number;
+  error: string | null;
+}
+export interface SenderProfiles {
+  /** StoneSender's data folder (where StonePath looked). */
+  dir: string;
+  profiles: SenderProfile[];
 }
 
 export interface Backend {
@@ -39,6 +56,10 @@ export interface Backend {
   saveLibrary(library: ToolLibrary): Promise<void>;
   importLibrary(): Promise<ToolLibrary | null>;
   exportLibrary(library: ToolLibrary): Promise<string | null>;
+  /** The profiles StoneSender has saved on this computer. */
+  stonesenderProfiles(): Promise<SenderProfiles>;
+  /** Pick a profile file (an exported .cncprofile.json); null if cancelled. */
+  importSenderProfile(): Promise<SenderProfile | null>;
   setTitle(title: string): void;
 }
 
@@ -64,6 +85,8 @@ async function tauriBackend(): Promise<Backend> {
     saveLibrary: (library) => invoke("save_library", { library }),
     importLibrary: () => invoke("import_library"),
     exportLibrary: (library) => invoke("export_library", { library }),
+    stonesenderProfiles: () => invoke("stonesender_profiles"),
+    importSenderProfile: () => invoke("import_sender_profile"),
     setTitle: (title) => void win.setTitle(title).catch(() => {}),
   };
 }
@@ -154,6 +177,13 @@ function browserBackend(): Backend {
     async exportLibrary(library) {
       download("tool_library.json", await call<string>("library_json", { library }));
       return "tool_library.json";
+    },
+    // The bridge runs on this computer, so it reads StoneSender's folder too.
+    stonesenderProfiles: () => call("stonesender_profiles", {}),
+    async importSenderProfile() {
+      const f = await pickFile(".json");
+      if (!f) return null;
+      return call<SenderProfile>("parse_sender_profile", { text: await f.text(), name: f.name });
     },
     setTitle: (title) => (document.title = title),
   };

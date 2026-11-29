@@ -30,10 +30,16 @@ export interface Stock {
   min_corner: P3;
 }
 
+/** "Grbl": plain GRBL 1.1 for any sender (M0 tool changes). "StoneSender":
+ * the same G-code plus StoneSender's job header and `Tn M6` tool changes. */
+export type PostKind = "Grbl" | "StoneSender";
+
 export interface PostConfig {
-  kind: "Grbl";
+  kind: PostKind;
   decimals: number;
   line_numbers: boolean;
+  /** Pause after each spindle start (G4), seconds; absent = none. */
+  spin_up_secs?: number;
 }
 
 export interface Setup {
@@ -223,6 +229,10 @@ export interface Machine {
   junction_deviation: number;
   /** seconds per manual tool change */
   tool_change_secs: number;
+  /** Travel X, Y, Z in mm, for the job-size check; absent = not checked. */
+  envelope?: [number, number, number];
+  /** Name of the StoneSender profile these limits came from. */
+  profile?: string;
 }
 
 export interface Project {
@@ -474,6 +484,10 @@ export interface SetupValues {
   /** Stock top above the model top (Z = 0). */
   top_above: number;
   decimals: number;
+  /** Absent = plain GRBL. */
+  post_kind?: PostKind;
+  /** Seconds; absent, NaN or 0 = no pause. */
+  spin_up_secs?: number;
 }
 
 export function setupFromValues(v: SetupValues, operations: Operation[] = []): Setup {
@@ -484,7 +498,12 @@ export function setupFromValues(v: SetupValues, operations: Operation[] = []): S
       size: { x: v.size_x, y: v.size_y, z: v.thickness },
       min_corner: { x: v.min_x, y: v.min_y, z: v.top_above - v.thickness },
     },
-    post: { kind: "Grbl", decimals: v.decimals, line_numbers: false },
+    post: {
+      kind: v.post_kind ?? "Grbl",
+      decimals: v.decimals,
+      line_numbers: false,
+      ...(v.spin_up_secs && v.spin_up_secs > 0 ? { spin_up_secs: v.spin_up_secs } : {}),
+    },
     operations,
   };
 }
@@ -501,6 +520,8 @@ export function setupToValues(s: Setup): SetupValues {
     min_y: k.min_corner.y,
     top_above: round6(k.min_corner.z + k.size.z),
     decimals: s.post.decimals,
+    post_kind: s.post.kind,
+    spin_up_secs: s.post.spin_up_secs ?? 0,
   };
 }
 

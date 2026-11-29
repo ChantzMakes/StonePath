@@ -8,9 +8,10 @@ use stonepath_core::estimate::{Estimate, estimate};
 use stonepath_core::geom::{P2, P3, tol};
 use stonepath_core::import::{ImportOptions, ImportResult, import_dxf};
 use stonepath_core::library::{ToolLibrary, library_from_json, library_to_json};
-use stonepath_core::model::{Profile, Project, Units};
+use stonepath_core::model::{Machine, Profile, Project, Units};
 use stonepath_core::preview::{PreviewPath, preview_paths, profile_outline};
 use stonepath_core::sim::{CellRect, Frame, SimSession, auto_cell};
+use stonepath_core::stonesender::{active_profile_id, parse_profile};
 use stonepath_core::toolpath::MoveKind;
 use stonepath_core::validate::Issue;
 
@@ -189,6 +190,127 @@ pub fn library_json(l: &ToolLibrary) -> Result<String, String> {
     }
 }
 
+// ---------------------------------------------------------- StoneSender ----
+
+/// A StoneSender machine profile as offered for import (decision D42).
+#[derive(Serialize, Debug)]
+pub struct SenderProfile {
+    pub id: String,
+    pub name: String,
+    /// StoneSender's current profile.
+    pub active: bool,
+    /// Limits and travel; `tool_change_secs` is 0 (StoneSender has none, the
+    /// app keeps its own). None if the profile can't be used.
+    pub machine: Option<Machine>,
+    pub spin_up_secs: f64,
+    /// Why the profile can't be used.
+    pub error: Option<String>,
+}
+
+fn unusable(name: String, error: String) -> SenderProfile {
+    SenderProfile {
+        id: String::new(),
+        name,
+        active: false,
+        machine: None,
+        spin_up_secs: 0.0,
+        error: Some(error),
+    }
+}
+
+fn sender_entry(text: &str, fallback_name: &str, active: Option<&str>) -> SenderProfile {
+    match parse_profile(text) {
+        Ok(p) => {
+            let error = p.check_router().err();
+            SenderProfile {
+                active: active == Some(p.id.as_str()),
+                machine: error.is_none().then(|| p.machine(0.0)),
+                spin_up_secs: p.spin_up_secs,
+                error,
+                id: p.id,
+                name: p.name,
+            }
+        }
+        Err(e) => unusable(fallback_name.to_string(), e),
+    }
+}
+
+/// A profile file the user picked (an exported `.cncprofile.json` or a
+/// stored profile).
+pub fn parse_sender_profile(text: &str, file_name: &str) -> SenderProfile {
+    sender_entry(text, file_name, None)
+}
+
+/// StoneSender's data folder (Tauri's app data dir for its identifier).
+pub fn stonesender_dir() -> Option<std::path::PathBuf> {
+    const ID: &str = "com.chantzmakes.stonesender";
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    let base = if cfg!(windows) {
+        env("APPDATA")?
+    } else if cfg!(target_os = "macos") {
+        env("HOME")?.join("Library/Application Support")
+    } else {
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))?
+    };
+    Some(base.join(ID))
+}
+
+/// The profiles StoneSender has stored in `dir`, active one first, then by
+/// name. Empty if StoneSender isn't installed or has no profiles.
+pub fn stonesender_profiles_in(dir: &std::path::Path) -> Vec<SenderProfile> {
+    let active = std::fs::read_to_string(dir.join("app-settings.json"))
+        .ok()
+        .and_then(|t| active_profile_id(&t));
+    let Ok(rd) = std::fs::read_dir(dir.join("profiles")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<SenderProfile> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| {
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match std::fs::read_to_string(&p) {
+                Ok(t) => sender_entry(&t, &name, active.as_deref()),
+                Err(e) => unusable(name, e.to_string()),
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.active
+            .cmp(&a.active)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    out
+}
+
+#[derive(Serialize, Debug)]
+pub struct SenderProfiles {
+    /// Where StonePath looked (shown to the user).
+    pub dir: String,
+    pub profiles: Vec<SenderProfile>,
+}
+
+pub fn stonesender_profiles() -> SenderProfiles {
+    match stonesender_dir() {
+        Some(d) => SenderProfiles {
+            dir: d.display().to_string(),
+            profiles: stonesender_profiles_in(&d),
+        },
+        None => SenderProfiles {
+            dir: String::new(),
+            profiles: Vec::new(),
+        },
+    }
+}
+
 // ------------------------------------------------------------- dispatch ----
 
 #[derive(Deserialize)]
@@ -204,6 +326,12 @@ struct ProfilesArgs {
 #[derive(Deserialize)]
 struct TextArgs {
     text: String,
+}
+#[derive(Deserialize)]
+struct NamedTextArgs {
+    text: String,
+    #[serde(default)]
+    name: String,
 }
 #[derive(Deserialize)]
 struct ProjectArgs {
@@ -252,6 +380,11 @@ pub fn dispatch(cmd: &str, args: serde_json::Value) -> Result<serde_json::Value,
         "sim_seek" => ser(sim_seek(de::<SeekArgs>(args)?.t)?),
         "parse_library" => ser(parse_library(Some(&de::<TextArgs>(args)?.text))?),
         "library_json" => ser(library_json(&de::<LibraryArgs>(args)?.library)?),
+        "stonesender_profiles" => ser(stonesender_profiles()),
+        "parse_sender_profile" => {
+            let a: NamedTextArgs = de(args)?;
+            ser(parse_sender_profile(&a.text, &a.name))
+        }
         other => Err(format!("unknown command {other:?}")),
     }
 }
@@ -335,6 +468,63 @@ mod tests {
             nx * ny
         );
         assert!(dispatch("sim_seek", json!({ "t": "x" })).is_err());
+    }
+
+    #[test]
+    fn finds_stonesender_profiles() {
+        let fx = format!(
+            "{}/../../stonepath-core/tests/fixtures/stonesender",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let read = |n: &str| std::fs::read_to_string(format!("{fx}/{n}")).unwrap();
+        let dir = std::env::temp_dir().join(format!("stonepath-ss-{}", std::process::id()));
+        let profiles = dir.join("profiles");
+        std::fs::create_dir_all(&profiles).unwrap();
+        let shapeoko = read("shapeoko.json");
+        let id = stonepath_core::stonesender::parse_profile(&shapeoko)
+            .unwrap()
+            .id;
+        std::fs::write(profiles.join("a.json"), &shapeoko).unwrap();
+        // A stored profile is the exported file's inner object.
+        let laser: serde_json::Value =
+            serde_json::from_str(&read("desk-laser.cncprofile.json")).unwrap();
+        std::fs::write(profiles.join("b.json"), laser["profile"].to_string()).unwrap();
+        std::fs::write(profiles.join("c.json"), "junk").unwrap();
+        std::fs::write(profiles.join("notes.txt"), "ignored").unwrap();
+        std::fs::write(
+            dir.join("app-settings.json"),
+            format!(r#"{{"activeProfileId":"{id}"}}"#),
+        )
+        .unwrap();
+        let list = stonesender_profiles_in(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(list.len(), 3, "{list:?}");
+        assert!(
+            list[0].active && list[0].name == "Shapeoko 3 (Standard)",
+            "{list:?}"
+        );
+        let m = list[0].machine.as_ref().unwrap();
+        assert_eq!(m.envelope, Some([425.0, 425.0, 75.0]));
+        assert_eq!(list[0].spin_up_secs, 4.0);
+        assert!(list.iter().any(
+            |p| p.machine.is_none() && p.error.as_deref().is_some_and(|e| e.contains("laser"))
+        ));
+        assert!(list.iter().any(|p| p.name == "c.json" && p.error.is_some()));
+        assert!(
+            stonesender_profiles_in(&dir).is_empty(),
+            "missing folder gives nothing"
+        );
+        // A picked export goes through the same checks.
+        let e = parse_sender_profile(&read("garage-shapeoko.cncprofile.json"), "x");
+        assert_eq!(e.name, "Garage Shapeoko");
+        assert!(e.error.is_none() && e.machine.is_some());
+        let v = dispatch(
+            "parse_sender_profile",
+            serde_json::json!({"text": "junk", "name": "j.json"}),
+        )
+        .unwrap();
+        assert_eq!(v["name"], "j.json");
+        assert!(v["machine"].is_null() && v["error"].is_string());
     }
 
     #[test]

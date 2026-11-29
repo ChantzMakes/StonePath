@@ -8,6 +8,8 @@ import {
   machineCheck,
   machineFromValues,
   machineToValues,
+  postForStoneSender,
+  sameLimits,
   materials,
   mergeLibraries,
   toolFromLibrary,
@@ -67,6 +69,37 @@ describe("machine limits", () => {
     expect(machineCheck(m)).toMatch(/both/);
     expect(machineCheck({ ...m, accel_z: 100 })).toBeNull();
     expect(machineCheck({ ...m, accel_xy: 0 })).toBeNull();
+  });
+});
+
+describe("StoneSender machine import", () => {
+  const imported = {
+    rapid_xy: 5000,
+    rapid_z: 1500,
+    accel_xy: 400,
+    accel_z: 50,
+    junction_deviation: 0.01,
+    tool_change_secs: 0,
+    envelope: [425, 425, 75] as [number, number, number],
+    profile: "Shapeoko",
+  };
+  it("keeps the travel and the profile name while the limits are the profile's", () => {
+    const v = { ...machineToValues(imported), tool_change_secs: 45 };
+    expect([v.travel_x, v.travel_y, v.travel_z]).toEqual([425, 425, 75]);
+    const m = machineFromValues(v, imported);
+    expect(m).toEqual({ ...imported, tool_change_secs: 45 });
+    expect(sameLimits(m, imported)).toBe(true);
+    // Edited limits are no longer the profile's.
+    expect(machineFromValues({ ...v, rapid_z: 1000 }, imported).profile).toBeUndefined();
+    // Travel needs all three axes.
+    const partial = machineFromValues({ ...v, travel_z: NaN }, imported);
+    expect(partial.envelope).toBeUndefined();
+    expect(partial.profile).toBeUndefined();
+  });
+  it("switches a setup's post to StoneSender with the spin-up pause", () => {
+    const post = { kind: "Grbl" as const, decimals: 4, line_numbers: false };
+    expect(postForStoneSender(post, 4)).toEqual({ kind: "StoneSender", decimals: 4, line_numbers: false, spin_up_secs: 4 });
+    expect(postForStoneSender({ ...post, spin_up_secs: 2 }, 0)).toEqual({ kind: "StoneSender", decimals: 4, line_numbers: false });
   });
 });
 

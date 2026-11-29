@@ -1,0 +1,428 @@
+{
+  "format_version": 1,
+  "units": "Mm",
+  "setups": [
+    {
+      "name": "Setup 1",
+      "wcs_origin": "StockTopFrontLeft",
+      "stock": {
+        "size": {
+          "x": 120,
+          "y": 90,
+          "z": 10.5
+        },
+        "min_corner": {
+          "x": -10,
+          "y": -10,
+          "z": -10
+        }
+      },
+      "post": {
+        "kind": "StoneSender",
+        "decimals": 3,
+        "line_numbers": false,
+        "spin_up_secs": 4
+      },
+      "operations": [
+        {
+          "type": "Face",
+          "name": "Face top",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "ModelTop",
+              "offset": 0
+            }
+          },
+          "passes": {
+            "max_stepdown": 0,
+            "stepover": 4,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "None"
+            },
+            "lead_out": {
+              "type": "None"
+            },
+            "ramp": {
+              "type": "Plunge"
+            },
+            "stay_down_distance": 0
+          },
+          "geometry_refs": [],
+          "pattern": "Raster",
+          "overhang": 4,
+          "angle": 0
+        },
+        {
+          "type": "Pocket2D",
+          "name": "Pocket",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "ModelTop",
+              "offset": -4
+            }
+          },
+          "passes": {
+            "max_stepdown": 2,
+            "stepover": 2.4,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 1,
+            "finishing_stepover": 0.3,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "Arc",
+              "radius": 1,
+              "sweep": 90
+            },
+            "lead_out": {
+              "type": "Arc",
+              "radius": 1,
+              "sweep": 90
+            },
+            "ramp": {
+              "type": "Helix",
+              "dia": 4,
+              "angle": 3
+            },
+            "stay_down_distance": 10
+          },
+          "geometry_refs": [
+            2,
+            3
+          ],
+          "smoothing": false,
+          "min_ramp_dia": 1
+        },
+        {
+          "type": "Drill",
+          "name": "Holes",
+          "tool_id": 2,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "ModelTop",
+              "offset": -10
+            }
+          },
+          "passes": {
+            "max_stepdown": 0,
+            "stepover": 0,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "None"
+            },
+            "lead_out": {
+              "type": "None"
+            },
+            "ramp": {
+              "type": "Plunge"
+            },
+            "stay_down_distance": 0
+          },
+          "geometry_refs": [
+            4,
+            5,
+            6,
+            7,
+            3
+          ],
+          "diameter_filter": {
+            "min": 4.9,
+            "max": 5.1
+          },
+          "cycle": {
+            "type": "Peck",
+            "q": 3
+          },
+          "dwell": 0,
+          "canned_cycles": false
+        },
+        {
+          "type": "Contour2D",
+          "name": "Outline",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "ModelTop",
+              "offset": -10
+            }
+          },
+          "passes": {
+            "max_stepdown": 2.5,
+            "stepover": 0,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "Arc",
+              "radius": 2,
+              "sweep": 90
+            },
+            "lead_out": {
+              "type": "Arc",
+              "radius": 2,
+              "sweep": 90
+            },
+            "ramp": {
+              "type": "Plunge"
+            },
+            "stay_down_distance": 0
+          },
+          "geometry_refs": [
+            1
+          ],
+          "side": "Outside",
+          "tabs": {
+            "placement": {
+              "type": "Count",
+              "count": 4
+            },
+            "width": 4,
+            "height": 2,
+            "shape": "Rectangular"
+          },
+          "multiple_depths": true
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "id": 1,
+      "number": 1,
+      "name": "6 mm flat endmill (PLACEHOLDER feeds - set your own)",
+      "kind": {
+        "type": "FlatEndmill"
+      },
+      "diameter": 6,
+      "flute_length": 20,
+      "stickout": 30,
+      "feeds": {
+        "rpm": 10000,
+        "cut": 300,
+        "plunge": 100,
+        "ramp": 150
+      }
+    },
+    {
+      "id": 2,
+      "number": 2,
+      "name": "5 mm drill (PLACEHOLDER feeds - set your own)",
+      "kind": {
+        "type": "Drill",
+        "point_angle": 118
+      },
+      "diameter": 5,
+      "flute_length": 20,
+      "stickout": 30,
+      "feeds": {
+        "rpm": 3000,
+        "cut": 100,
+        "plunge": 60,
+        "ramp": 60
+      }
+    }
+  ],
+  "geometry": [
+    {
+      "id": 1,
+      "layer": "0",
+      "shape": {
+        "type": "Polyline",
+        "points": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 100,
+            "y": 0
+          },
+          {
+            "x": 100,
+            "y": 70
+          },
+          {
+            "x": 0,
+            "y": 70
+          }
+        ],
+        "closed": true
+      }
+    },
+    {
+      "id": 2,
+      "layer": "0",
+      "shape": {
+        "type": "Polyline",
+        "points": [
+          {
+            "x": 20,
+            "y": 53
+          },
+          {
+            "x": 80,
+            "y": 53
+          },
+          {
+            "x": 80,
+            "y": 17
+          },
+          {
+            "x": 20,
+            "y": 17
+          }
+        ],
+        "closed": true
+      }
+    },
+    {
+      "id": 3,
+      "layer": "0",
+      "shape": {
+        "type": "Circle",
+        "center": {
+          "x": 50,
+          "y": 35
+        },
+        "radius": 6
+      }
+    },
+    {
+      "id": 4,
+      "layer": "0",
+      "shape": {
+        "type": "Circle",
+        "center": {
+          "x": 8,
+          "y": 8
+        },
+        "radius": 2.5
+      }
+    },
+    {
+      "id": 5,
+      "layer": "0",
+      "shape": {
+        "type": "Circle",
+        "center": {
+          "x": 92,
+          "y": 8
+        },
+        "radius": 2.5
+      }
+    },
+    {
+      "id": 6,
+      "layer": "0",
+      "shape": {
+        "type": "Circle",
+        "center": {
+          "x": 92,
+          "y": 62
+        },
+        "radius": 2.5
+      }
+    },
+    {
+      "id": 7,
+      "layer": "0",
+      "shape": {
+        "type": "Circle",
+        "center": {
+          "x": 8,
+          "y": 62
+        },
+        "radius": 2.5
+      }
+    }
+  ]
+}

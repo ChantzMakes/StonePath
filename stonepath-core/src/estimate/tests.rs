@@ -42,6 +42,8 @@ fn machine(accel: f64, jd: f64) -> Machine {
         accel_z: accel,
         junction_deviation: jd,
         tool_change_secs: 20.0,
+        envelope: None,
+        profile: None,
     }
 }
 

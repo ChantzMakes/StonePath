@@ -64,6 +64,9 @@ pub fn generate(project: &Project, setup_index: usize) -> Result<Generated, Gene
         toolpaths.push(tp);
     }
     issues.extend(validate(&toolpaths, setup, &project.tools));
+    if let Some(env) = project.machine.as_ref().and_then(|m| m.envelope) {
+        issues.extend(crate::stonesender::envelope_issues(&toolpaths, env));
+    }
 
     let gcode = if has_errors(&issues) {
         None

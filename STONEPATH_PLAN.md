@@ -14,7 +14,7 @@
 | Units | **mm internally**, inch only at import/export | One unit = fewer bugs |
 | First controller / post | **GRBL** | Most common hobby controller; others added as posts |
 | Input geometry | **DXF** first, SVG second, STEP later (out of scope here) | 2D drawings + typed-in depths |
-| Integration | **StoneSender** — integration point TBD (see M7) | Owner's existing sender program |
+| Integration | **StoneSender** — a GRBL post with StoneSender's job header, and machine limits read from its profiles (M7) | Owner's existing sender program |
 
 If any of these is wrong, change it here first; the rest of the plan follows from this table.
 
@@ -211,10 +211,11 @@ Warnings shown in UI; errors prevent G-code export.
 - Engagement-controlled clearing using the height-map/region model. Study FreeCAD Path's Adaptive implementation (LGPL — check license before reusing code).
 **Accept:** engagement never exceeds `optimal_load` + 10% on fixtures; no full-width slotting except entry.
 
-### M7 — StoneSender integration (scheduled once StoneSender code is available) — [ ]
+### M7 — StoneSender integration (scheduled once StoneSender code is available) — [x] done 2026-11-29 (real-machine run still manual — see TESTLOG.md; "Send to StoneSender" deferred, see decision D43)
 - Read StoneSender's machine profile/config (work area, controller dialect, units) instead of duplicating it.
 - Output whatever StoneSender consumes (G-code file / job format / direct API) — **to be defined after reviewing the StoneSender repo.**
 - Optional: a "Send to StoneSender" button in StonePath.
+- Outcome (decisions D40–D43): StoneSender consumes plain GRBL `.nc` files; StonePath now writes them with StoneSender's `;stonesender` header and `Tn M6` tool changes, and imports rates, accelerations, travel and spin-up time from StoneSender's saved profiles. The send button needs StoneSender to accept a file from another program first.
 **Accept:** a job generated in StonePath runs in StoneSender with no manual edits.
 
 ## 11. Conventions for Claude Code

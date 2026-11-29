@@ -134,6 +134,14 @@ pub struct PostConfig {
     pub decimals: u8,
     #[serde(default)]
     pub line_numbers: bool,
+    /// Pause after each spindle start (`G4 P…`) so it is up to speed before
+    /// cutting, seconds. 0 = none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spin_up_secs: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Default for PostConfig {
@@ -142,12 +150,17 @@ impl Default for PostConfig {
             kind: PostKind::Grbl,
             decimals: 3,
             line_numbers: false,
+            spin_up_secs: 0.0,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PostKind {
+    /// Plain GRBL 1.1 for any sender: tool changes pause with `M0`.
     #[default]
     Grbl,
+    /// GRBL for StoneSender: a `;stonesender` header and `Tn M6` tool changes,
+    /// which StoneSender stops at and guides (decision D41).
+    StoneSender,
 }

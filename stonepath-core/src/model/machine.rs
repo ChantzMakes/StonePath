@@ -18,6 +18,13 @@ pub struct Machine {
     /// Time allowed for each manual tool change (`M0` pause), seconds.
     #[serde(default)]
     pub tool_change_secs: f64,
+    /// Travel of X, Y, Z, mm, when known (from a StoneSender profile). Jobs
+    /// larger than this are flagged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<[f64; 3]>,
+    /// Name of the StoneSender profile these values came from, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 impl Machine {

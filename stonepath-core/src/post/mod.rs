@@ -22,7 +22,8 @@ pub trait Post {
 
 pub fn post_for(kind: PostKind) -> Box<dyn Post> {
     match kind {
-        PostKind::Grbl => Box::new(Grbl),
+        PostKind::Grbl => Box::new(Grbl { stonesender: false }),
+        PostKind::StoneSender => Box::new(Grbl { stonesender: true }),
     }
 }
 
@@ -46,18 +47,34 @@ pub fn fmt_trim(v: f64, decimals: usize) -> String {
     }
 }
 
-/// Make text safe inside a `( … )` comment and keep lines short enough for
-/// small controller line buffers.
+/// Text safe inside a `( … )` comment and a JSON string: printable ASCII
+/// without `( ) ? ! ~ " \`. GRBL acts on `?`, `!` and `~` (status, feed
+/// hold, resume) wherever they appear, comments included, if a sender passes
+/// comments on. Common symbols get ASCII spellings.
+pub fn clean_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '°' => out.push_str("deg"),
+            'Ø' | 'ø' | '⌀' => out.push('D'),
+            '"' | '″' => out.push_str("in"),
+            '(' => out.push('['),
+            ')' => out.push(']'),
+            '–' | '—' => out.push('-'),
+            '‘' | '’' | '“' | '”' => out.push('\''),
+            '\t' => out.push(' '),
+            '?' | '!' | '~' | '\\' => out.push('_'),
+            c if c.is_ascii() && !c.is_ascii_control() => out.push(c),
+            _ => out.push('_'),
+        }
+    }
+    out
+}
+
+/// [`clean_text`], cut to `max_len` characters so lines stay short enough
+/// for small controller line buffers.
 pub fn sanitize_comment(s: &str, max_len: usize) -> String {
-    let mut out: String = s
-        .chars()
-        .map(|c| match c {
-            '(' => '[',
-            ')' => ']',
-            c if c.is_ascii() && !c.is_ascii_control() => c,
-            _ => '?',
-        })
-        .collect();
+    let mut out = clean_text(s);
     if out.len() > max_len {
         out.truncate(max_len);
     }
@@ -79,7 +96,12 @@ mod tests {
 
     #[test]
     fn comments_are_sanitized() {
-        assert_eq!(sanitize_comment("6 mm (flat) Ø", 70), "6 mm [flat] ?");
+        assert_eq!(sanitize_comment("6 mm (flat) Ø", 70), "6 mm [flat] D");
         assert_eq!(sanitize_comment("abcdef", 3), "abc");
+        // Real-time characters never reach the controller, even in comments.
+        assert_eq!(
+            clean_text("Go! now? ~ok \"x\" 90° a\\b  c"),
+            "Go_ now_ _ok inxin 90deg a_b  c"
+        );
     }
 }

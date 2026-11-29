@@ -1,5 +1,44 @@
 # Changelog
 
+## M7 — StoneSender integration (2026-11-29)
+
+- New post flavour `PostKind::StoneSender` ("GRBL for StoneSender"). The G-code is the
+  plain GRBL post's, plus:
+  - a `;stonesender {...}` header: job, stock in work coordinates, one record per tool,
+    and one record per operation before its moves;
+  - the first tool as `Tn`, later tools as `M5` + `Tn M6`. StoneSender stops there,
+    guides the change and re-probe, and never sends M6 to GRBL. The plain post still
+    uses `M0`.
+- `PostConfig.spin_up_secs` (both flavours): a `G4` pause after each spindle start.
+  It is absent or 0 by default, so older files are unchanged.
+- Comments and header text are made safe: GRBL acts on `?`, `!` and `~` anywhere,
+  comments included, so these become `_`. `°`, `Ø`, `"` and dashes get ASCII
+  spellings. Existing goldens are unchanged.
+- `stonepath_core::stonesender`:
+  - parses StoneSender machine profiles, both stored and exported
+    (`.cncprofile.json`, schema version 1);
+  - refuses non-router machines;
+  - maps a profile to `Machine`.
+- `Machine` gains two optional fields:
+  - `envelope` (travel X/Y/Z): when set, generating warns if the job spans more than
+    the machine travels;
+  - `profile`: the StoneSender profile name.
+- App:
+  - "Import from StoneSender…" in the Machine section lists the profiles StoneSender
+    saved on this computer, with the current one marked, or picks an exported file. It
+    fills the form; the tool change time stays StonePath's to enter.
+  - Saving an imported profile switches every setup to the StoneSender post with the
+    profile's spin-up pause.
+  - The setup form gains "G-code for" (plain GRBL / GRBL for StoneSender) and a
+    spin-up pause field.
+  - The machine form gains optional travel fields.
+- Fixtures: `m7_stonesender` (the M3 part, StoneSender post, 4 s spin-up) with a golden
+  `.nc`, and three StoneSender profiles in `tests/fixtures/stonesender/`.
+- Tests:
+  - 139 core unit (6 new for M7), 13 golden;
+  - 7 app command-layer (1 new);
+  - 33 UI (2 new).
+
 ## M6 — 2D Adaptive (2026-11-29)
 
 - `ops::adaptive`: 2D Adaptive clearing of closed outlines (nesting gives islands) with a

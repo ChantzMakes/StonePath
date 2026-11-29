@@ -133,7 +133,11 @@ fn full_project() -> Project {
                 size: P3::new(60.0, 40.0, 12.0),
                 min_corner: P3::new(-5.0, -5.0, -12.0),
             },
-            post: PostConfig::default(),
+            post: PostConfig {
+                kind: PostKind::StoneSender,
+                spin_up_secs: 4.0,
+                ..PostConfig::default()
+            },
             operations: ops,
         }],
         tools: vec![
@@ -179,6 +183,8 @@ fn full_project() -> Project {
             accel_z: 200.0,
             junction_deviation: 0.01,
             tool_change_secs: 30.0,
+            envelope: Some([400.0, 400.0, 80.0]),
+            profile: Some("Test router".into()),
         }),
     }
 }

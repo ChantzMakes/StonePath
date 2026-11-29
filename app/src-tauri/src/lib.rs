@@ -213,6 +213,27 @@ async fn export_library(app: AppHandle, library: ToolLibrary) -> Result<Option<S
     Ok(Some(path.display().to_string()))
 }
 
+#[tauri::command]
+fn stonesender_profiles() -> api::SenderProfiles {
+    api::stonesender_profiles()
+}
+
+#[tauri::command]
+async fn import_sender_profile(app: AppHandle) -> Result<Option<api::SenderProfile>, String> {
+    let Some(f) = app
+        .dialog()
+        .file()
+        .set_title("Import a StoneSender profile")
+        .add_filter("StoneSender profile", &["json"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = to_path(f)?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(api::parse_sender_profile(&text, &file_name(&path))))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -228,7 +249,9 @@ pub fn run() {
             load_library,
             save_library,
             import_library,
-            export_library
+            export_library,
+            stonesender_profiles,
+            import_sender_profile
         ])
         .run(tauri::generate_context!())
         .expect("error while running StonePath");
