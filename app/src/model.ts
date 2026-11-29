@@ -115,6 +115,9 @@ export interface Linking {
 }
 
 export interface OpCommon {
+  /** Unique within the project, non-zero once loaded (decision D49). New
+   *  operations get one from the project commands. */
+  id?: number;
   name: string;
   tool_id: number;
   enabled: boolean;
@@ -256,6 +259,7 @@ export interface PreviewRun {
   points: P3[];
 }
 export interface PreviewPath {
+  op_id: number;
   op_name: string;
   tool_id: number;
   runs: PreviewRun[];
@@ -263,6 +267,8 @@ export interface PreviewPath {
 export interface Issue {
   severity: "Warning" | "Error";
   op: string;
+  /** The operation's id, when the issue belongs to one. */
+  op_id: number | null;
   move_index: number | null;
   message: string;
 }

@@ -1,12 +1,12 @@
 // The M2–M7 panels and viewer, hosted inside the React shell (shell/Shell.tsx)
-// until the feature tree and inspector replace them (M2 redesign, decision D45).
-// The shell provides the elements this file fills (#sec-*, #viewer, #toast…);
-// project name, generation output and the Post action go to the shell store.
-import { useShell } from "./shell/store";
-import { createBackend, type Backend, type SenderProfile } from "./backend";
+// until later steps replace them (M2 redesign, decision D48). The project
+// lives in the project store (project/store.ts); every change made here is
+// a store command, so it can be undone. What is left here: the drawing (DXF
+// import, picking profiles), machine limits, the tool library, the
+// simulation and the three.js viewport.
+import { backend as getBackend, type Backend, type SenderProfile } from "./backend";
 import {
   addToLibrary,
-  estimateSummary,
   fmtDuration,
   freeToolNumber,
   machineCheck,
@@ -19,108 +19,19 @@ import {
   postForStoneSender,
   type ToolLibrary,
 } from "./library";
-import { renderForm, type FieldSpec, type FormHandle, type RawValues, type Values } from "./forms";
-import {
-  MOVE_KINDS,
-  contourFormLimitations,
-  contourFromValues,
-  contourToValues,
-  defaultContourValues,
-  describeProfile,
-  geometryBBox,
-  isClosed,
-  newProject,
-  nextId,
-  opTypeName,
-  profileBBox,
-  setupFromValues,
-  setupToValues,
-  stockAround,
-  toolFromValues,
-  toolToValues,
-  wcsOrigin,
-  type ContourOp,
-  type ContourSide,
-  type AdaptiveOp,
-  type BoreOp,
-  type ChamferOp,
-  type ContourValues,
-  type DrillOp,
-  type EngraveOp,
-  type FaceOp,
-  type GenerateResponse,
-  type Operation,
-  type PocketOp,
-  type Profile,
-  type Project,
-  type SetupValues,
-  type SimInfo,
-  type SlotOp,
-  type Tool,
-  type ToolValues,
-  type TraceOp,
-} from "./model";
-import {
-  adaptiveFormLimitations,
-  adaptiveFromValues,
-  adaptiveToValues,
-  boreFromValues,
-  boreToValues,
-  chamferFromValues,
-  chamferToValues,
-  defaultAdaptiveValues,
-  defaultBoreValues,
-  defaultChamferValues,
-  defaultEngraveValues,
-  defaultPathValues,
-  engraveFromValues,
-  engraveToValues,
-  m5FormLimitations,
-  pathToValues,
-  slotFromValues,
-  traceFromValues,
-  type AdaptiveValues,
-  type BoreValues,
-  type ChamferValues,
-  type EngraveValues,
-  type PathValues,
-  defaultDrillValues,
-  defaultFaceValues,
-  defaultPocketValues,
-  drillFormLimitations,
-  drillFromValues,
-  drillToValues,
-  faceFormLimitations,
-  faceFromValues,
-  faceToValues,
-  pocketFormLimitations,
-  pocketFromValues,
-  pocketToValues,
-  type DrillValues,
-  type FaceValues,
-  type PocketValues,
-} from "./opvalues";
+import { renderForm, type FieldSpec, type FormHandle, type RawValues } from "./forms";
+import { MOVE_KINDS, describeProfile, nextId, wcsOrigin, type Project, type SimInfo } from "./model";
+import { legacy } from "./project/bridge";
+import { clone, findOp, setGeometryRefs } from "./project/commands";
+import { useProject, type ProjectState } from "./project/store";
+import { useShell } from "./shell/store";
+import { ask, confirmDelete } from "./ui/Dialog";
+import { attempt, errText, toast } from "./ui/toast";
 import { KIND_TOKENS, Viewer, decodeHeights } from "./viewer";
 
 // ----------------------------------------------------------------- state ----
 
 interface State {
-  project: Project;
-  /** Where the project was opened from / saved to (desktop: full path). */
-  path: string | null;
-  dirty: boolean;
-  selection: Set<number>;
-  importWarnings: string[];
-  generated: GenerateResponse | null;
-  /** The project changed since the last generate. */
-  stale: boolean;
-  editingTool: number | "new" | null;
-  editingOp: number | "new" | null;
-  /** Type of the operation being created (editingOp === "new"). */
-  newOpType: EditableType;
-  /** Geometry refs of the op being edited. */
-  editRefs: number[];
-  activeOp: number | null;
   busy: boolean;
   /** Running simulation, if any. */
   sim: SimState | null;
@@ -130,8 +41,6 @@ interface State {
   libraryOpen: boolean;
   /** Project tool being stored in the library (asks for a material). */
   toLibrary: number | null;
-  /** Setup shown, edited, generated and simulated. */
-  setupIndex: number;
 }
 
 interface SimState {
@@ -147,32 +56,32 @@ interface SimState {
 }
 
 const S: State = {
-  project: newProject(),
-  path: null,
-  dirty: false,
-  selection: new Set(),
-  importWarnings: [],
-  generated: null,
-  stale: false,
-  editingTool: null,
-  editingOp: null,
-  newOpType: "Contour2D",
-  editRefs: [],
-  activeOp: null,
   busy: false,
   sim: null,
   library: null,
   libraryPath: "",
   libraryOpen: false,
   toLibrary: null,
-  setupIndex: 0,
 };
 
 let backend: Backend;
-let lastTitle = "";
+let viewer: Viewer;
 
-/** Unsaved form input, keyed by form, so re-renders (e.g. picking geometry
- *  while editing an operation) never lose what the user typed. */
+const Q = () => useProject.getState();
+const P = () => Q().project;
+
+/** One undoable project change: `fn` edits a copy. */
+function edit(label: string, fn: (q: Project) => void) {
+  attempt(() =>
+    Q().exec(label, (p) => {
+      const q = clone(p);
+      fn(q);
+      return q;
+    }),
+  );
+}
+
+/** Unsaved form input, keyed by form, so re-renders never lose what the user typed. */
 const drafts = new Map<string, RawValues>();
 
 function draftForm(key: string, host: HTMLElement, specs: FieldSpec[], initial: object): FormHandle {
@@ -188,7 +97,6 @@ function draftForm(key: string, host: HTMLElement, specs: FieldSpec[], initial: 
     },
   };
 }
-let viewer: Viewer;
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -217,19 +125,6 @@ function button(label: string, onClick: () => void, opts: { primary?: boolean; d
   return b;
 }
 
-let toastTimer = 0;
-function toast(msg: string, kind: "info" | "error" = "info") {
-  const t = $("toast");
-  t.textContent = msg;
-  t.className = `show ${kind}`;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (t.className = ""), kind === "error" ? 8000 : 3500);
-}
-
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 /** Run an async action with the UI marked busy; errors become toasts. */
 async function busy(fn: () => Promise<void>) {
   if (S.busy) return;
@@ -245,121 +140,78 @@ async function busy(fn: () => Promise<void>) {
   }
 }
 
-/** Call after every project edit. */
-function changed() {
-  stopSim();
-  S.dirty = true;
-  if (S.generated) S.stale = true;
-  render();
-}
+const round = (v: number) => Math.round(v * 1000) / 1000;
 
-const setup = () => S.project.setups[S.setupIndex] ?? null;
-
-/** Show another setup: its operations, stock and toolpaths. */
-function selectSetup(i: number) {
-  S.setupIndex = i;
-  S.generated = null;
-  S.stale = false;
-  S.editingOp = S.activeOp = null;
-  stopSim();
-  drafts.delete("setup");
-  dropOpDrafts();
-  viewer.setToolpaths([]);
-  render();
-}
-
-// ------------------------------------------------------------- file ops ----
-
-function confirmDiscard(): boolean {
-  return !S.dirty || confirm("Discard unsaved changes to this project?");
-}
-
-async function loadProject(p: Project, path: string | null) {
-  S.project = p;
-  S.path = path;
-  S.dirty = false;
-  S.selection.clear();
-  S.importWarnings = [];
-  S.generated = null;
-  S.stale = false;
-  S.editingTool = S.editingOp = S.activeOp = S.toLibrary = null;
-  S.setupIndex = 0;
-  stopSim();
-  drafts.clear();
-  await refreshGeometry();
-  render();
-  viewer.view("top");
-}
+// -------------------------------------------------------------- drawing ----
 
 async function refreshGeometry() {
-  viewer.setOutlines(await backend.outlines(S.project.geometry));
-}
-
-function fileActions() {
-  return {
-    newProject: () => {
-      if (confirmDiscard()) busy(() => loadProject(newProject(), null));
-    },
-    open: () =>
-      busy(async () => {
-        if (!confirmDiscard()) return;
-        const r = await backend.openProject();
-        if (r) {
-          await loadProject(r.project, r.path);
-          toast(`Opened ${baseName(r.path)}`);
-        }
-      }),
-    save: (as: boolean) =>
-      busy(async () => {
-        const path = await backend.saveProject(S.project, as ? null : S.path);
-        if (path) {
-          S.path = path;
-          S.dirty = false;
-          render();
-          toast(`Saved ${baseName(path)}`);
-        }
-      }),
-  };
-}
-
-function baseName(p: string): string {
-  return p.split(/[\\/]/).pop() ?? p;
+  viewer.setOutlines(await backend.outlines(P().geometry));
+  viewer.setOutlinesVisible(!Q().outlinesHidden);
 }
 
 async function importDxf() {
   await busy(async () => {
     const assumeInch = ($("assume-units") as HTMLSelectElement).value === "inch";
-    const hasRefs = S.project.setups.some((s) => s.operations.some((o) => o.geometry_refs.length));
-    if (S.project.geometry.length && !confirm("Replace the current geometry? Operations will lose their selections.")) return;
+    const p = P();
+    const hasRefs = p.setups.some((s) => s.operations.some((o) => o.geometry_refs.length));
+    if (p.geometry.length) {
+      const yes = await ask({
+        title: "Replace the drawing?",
+        body: hasRefs ? "Operations lose their selected geometry. You can undo this with Ctrl+Z." : "You can undo this with Ctrl+Z.",
+        actions: [{ label: "Replace drawing", value: true, primary: true }],
+      });
+      if (!yes) return;
+    }
     const r = await backend.importDxf(assumeInch);
     if (!r) return;
-    S.project.geometry = r.result.profiles;
-    if (hasRefs) for (const s of S.project.setups) for (const o of s.operations) o.geometry_refs = [];
-    S.importWarnings = r.result.warnings;
-    S.selection.clear();
-    if (!setup()) drafts.delete("setup");
+    edit(`Import ${r.name}`, (q) => {
+      q.geometry = r.result.profiles;
+      if (hasRefs) for (const s of q.setups) for (const o of s.operations) o.geometry_refs = [];
+    });
+    Q().setImportWarnings(r.result.warnings);
+    Q().setPicked([]);
     await refreshGeometry();
-    changed();
     viewer.view("top");
     toast(`Imported ${r.result.profiles.length} profile(s) from ${r.name}`);
   });
 }
 
+/** Profiles shown as picked: the edited operation's, or the free picks. */
+function currentPicks(s: ProjectState = Q()): number[] {
+  if (s.geometryEdit !== null) return findOp(s.project, s.geometryEdit)?.op.geometry_refs ?? [];
+  return s.picked;
+}
+
+function setPicks(ids: number[]) {
+  const s = Q();
+  const id = s.geometryEdit;
+  if (id !== null) {
+    const op = findOp(s.project, id)?.op;
+    if (op) attempt(() => s.exec(`Edit ${op.name}: geometry`, (p) => setGeometryRefs(p, id, ids)));
+  } else s.setPicked(ids);
+}
+
+function toggleSelect(id: number, additive: boolean) {
+  const cur = new Set(currentPicks());
+  if (additive) {
+    if (cur.has(id)) cur.delete(id);
+    else cur.add(id);
+  } else if (cur.size === 1 && cur.has(id)) {
+    cur.clear();
+  } else {
+    cur.clear();
+    cur.add(id);
+  }
+  setPicks([...cur].sort((a, b) => a - b));
+}
+
 // -------------------------------------------------------------- render ----
 
 function render() {
-  renderFileSection();
   renderGeometry();
-  renderSetup();
   renderMachine();
-  renderTools();
-  renderOps();
-  renderGenerate();
+  renderLibrary();
   renderSimBar();
-  const s = setup();
-  viewer.setStock(s?.stock ?? null);
-  viewer.setWcs(s ? wcsOrigin(s) : null);
-  viewer.setSelection(S.editingOp !== null ? S.editRefs : S.selection);
 }
 
 function section(id: string, title: string, ...body: (Node | string | null | false)[]) {
@@ -368,28 +220,11 @@ function section(id: string, title: string, ...body: (Node | string | null | fal
   return el;
 }
 
-function renderFileSection() {
-  const f = fileActions();
-  const name = S.path ? baseName(S.path) : "Untitled";
-  useShell.getState().setProject(name, S.dirty);
-  const title = `${name}${S.dirty ? " •" : ""} — StonePath`;
-  if (title !== lastTitle) backend.setTitle((lastTitle = title));
-  section(
-    "sec-file",
-    "Project",
-    h(
-      "div",
-      { className: "buttons" },
-      button("New", f.newProject),
-      button("Open…", f.open),
-      button("Save", () => f.save(S.path === null || backend.kind === "browser")),
-      button("Save as…", () => f.save(true)),
-    ),
-  );
-}
-
 function renderGeometry() {
-  const g = S.project.geometry;
+  const g = P().geometry;
+  const picks = new Set(currentPicks());
+  const ge = Q().geometryEdit;
+  const editing = ge !== null ? findOp(P(), ge)?.op : undefined;
   const units = h(
     "select",
     { id: "assume-units", title: "Used only when the DXF does not state its units ($INSUNITS)" },
@@ -401,12 +236,12 @@ function renderGeometry() {
 
   const list = h("ul", { className: "profile-list" });
   for (const p of g) {
-    const cb = h("input", { type: "checkbox", checked: S.selection.has(p.id) });
+    const cb = h("input", { type: "checkbox", checked: picks.has(p.id) });
     cb.addEventListener("change", () => toggleSelect(p.id, true));
     list.append(
       h(
         "li",
-        { dataset: { profile: String(p.id) }, className: S.selection.has(p.id) ? "selected" : "" },
+        { dataset: { profile: String(p.id) }, className: picks.has(p.id) ? "selected" : "" },
         h("label", {}, cb, h("span", { className: "pid", textContent: `#${p.id}` }), describeProfile(p)),
         p.layer ? h("span", { className: "layer", textContent: p.layer }) : null,
       ),
@@ -414,200 +249,28 @@ function renderGeometry() {
   }
   section(
     "sec-geometry",
-    "Geometry",
-    h("div", { className: "buttons" }, button("Import DXF…", importDxf, { primary: g.length === 0 }), units),
+    "Drawing",
+    h("div", { className: "buttons" }, button("Import DXF…", () => void importDxf(), { primary: g.length === 0 }), units),
     g.length
       ? h(
           "div",
           { className: "row-actions" },
-          h("span", { className: "muted", textContent: `${S.selection.size} of ${g.length} selected — click outlines in the view or tick here` }),
-          button("All", () => setSelection(g.map((p) => p.id))),
-          button("None", () => setSelection([])),
+          h("span", {
+            className: "muted",
+            textContent: editing
+              ? `${picks.size} of ${g.length} in "${editing.name}" — click outlines to add or remove`
+              : `${picks.size} of ${g.length} picked — new operations use them`,
+          }),
+          button("All", () => setPicks(g.map((p) => p.id))),
+          button("None", () => setPicks([])),
         )
       : h("p", { className: "muted", textContent: "No geometry yet. Import a DXF drawing (mm or inch)." }),
     list,
-    S.importWarnings.length
-      ? h("ul", { className: "warnings" }, ...S.importWarnings.map((w) => h("li", { textContent: w })))
+    Q().importWarnings.length
+      ? h("ul", { className: "warnings" }, ...Q().importWarnings.map((w) => h("li", { textContent: w })))
       : null,
   );
 }
-
-function setSelection(ids: number[]) {
-  if (S.editingOp !== null) S.editRefs = [...ids];
-  else S.selection = new Set(ids);
-  S.activeOp = null;
-  render();
-}
-
-function toggleSelect(id: number, additive: boolean) {
-  const cur = new Set(S.editingOp !== null ? S.editRefs : S.selection);
-  if (additive) {
-    if (cur.has(id)) cur.delete(id);
-    else cur.add(id);
-  } else if (cur.size === 1 && cur.has(id)) {
-    cur.clear();
-  } else {
-    cur.clear();
-    cur.add(id);
-  }
-  setSelection([...cur].sort((a, b) => a - b));
-}
-
-// --------------------------------------------------------------- setup ----
-
-const setupSpecs: FieldSpec[] = [
-  { key: "name", label: "Name", type: "text", required: true },
-  {
-    key: "wcs_origin",
-    label: "WCS zero (G54)",
-    type: "select",
-    options: [
-      ["StockTopFrontLeft", "Stock top, front-left corner"],
-      ["StockTopCenter", "Stock top, center"],
-      ["StockBottomFrontLeft", "Stock bottom, front-left corner"],
-      ["ModelOrigin", "Drawing origin"],
-    ],
-  },
-  { key: "size_x", label: "Stock X", type: "number", unit: "mm", gt: 0 },
-  { key: "size_y", label: "Stock Y", type: "number", unit: "mm", gt: 0 },
-  { key: "thickness", label: "Stock thickness", type: "number", unit: "mm", gt: 0 },
-  { key: "min_x", label: "Stock min X", type: "number", unit: "mm" },
-  { key: "min_y", label: "Stock min Y", type: "number", unit: "mm" },
-  {
-    key: "top_above",
-    label: "Stock top above drawing",
-    type: "number",
-    unit: "mm",
-    min: 0,
-    hint: "0 = the drawing is the stock's top face",
-  },
-  {
-    key: "decimals",
-    label: "G-code decimals",
-    type: "select",
-    options: [
-      ["3", "3"],
-      ["4", "4"],
-      ["2", "2"],
-    ],
-  },
-  {
-    key: "post_kind",
-    label: "G-code for",
-    type: "select",
-    options: [
-      ["Grbl", "GRBL, any sender (M0 tool changes)"],
-      ["StoneSender", "GRBL for StoneSender (guided tool changes)"],
-    ],
-  },
-  {
-    key: "spin_up_secs",
-    label: "Spindle spin-up pause",
-    type: "number",
-    unit: "s",
-    min: 0,
-    optional: true,
-    hint: "G4 pause after each spindle start; blank or 0 = none",
-  },
-];
-
-let setupForm: FormHandle | null = null;
-
-function renderSetup() {
-  const s = setup();
-  const bb = geometryBBox(S.project.geometry);
-  const host = h("div", { className: "form" });
-  const initial: Partial<SetupValues> = s
-    ? setupToValues(s)
-    : {
-        name: "Setup 1",
-        wcs_origin: "StockTopFrontLeft",
-        top_above: 0,
-        decimals: 3,
-        post_kind: S.project.setups[0]?.post.kind ?? "Grbl",
-        spin_up_secs: S.project.setups[0]?.post.spin_up_secs ?? 0,
-      };
-  const margin = h("input", { type: "text", value: "5", className: "short", inputMode: "decimal", id: "stock-margin" });
-  margin.setAttribute("aria-label", "Stock margin");
-  const fit = () => {
-    const b = geometryBBox(S.project.geometry);
-    const m = Number(margin.value);
-    if (!b || !(m >= 0)) return toast("Enter a margin ≥ 0 and import geometry first", "error");
-    const raw = setupForm!.raw();
-    const t = Number(raw.thickness);
-    const stock = stockAround(b, m, t > 0 ? t : 1, Number(raw.top_above) || 0);
-    setupForm!.set("size_x", String(round(stock.size.x)));
-    setupForm!.set("size_y", String(round(stock.size.y)));
-    setupForm!.set("min_x", String(round(stock.min_corner.x)));
-    setupForm!.set("min_y", String(round(stock.min_corner.y)));
-  };
-  const save = () => {
-    const v = setupForm!.read();
-    if (!v) return;
-    const vals = { ...(v as unknown as SetupValues), decimals: Number(v.decimals) };
-    if (Number.isNaN(vals.spin_up_secs)) vals.spin_up_secs = 0;
-    S.project.setups[s ? S.setupIndex : 0] = setupFromValues(vals, s?.operations ?? []);
-    drafts.delete("setup");
-    changed();
-    if (!s) viewer.view("top");
-    toast(s ? "Setup updated" : "Setup created");
-  };
-  section(
-    "sec-setup",
-    "Setup",
-    !s && !bb ? h("p", { className: "muted", textContent: "Import geometry first." }) : null,
-    s ? setupPicker() : null,
-    host,
-    h(
-      "div",
-      { className: "buttons" },
-      h("span", { className: "inline" }, "Fit stock to geometry, margin ", margin, " mm"),
-      button("Fit", fit, { disabled: !bb }),
-    ),
-    h("div", { className: "buttons" }, button(s ? "Apply setup" : "Create setup", save, { primary: !s })),
-  );
-  const fresh = !drafts.has("setup");
-  setupForm = draftForm("setup", host, setupSpecs, initial);
-  if (!s && bb && fresh) fit();
-}
-
-/** Choose, add and delete setups (each has its own stock, WCS, operations
- *  and G-code file). */
-function setupPicker(): HTMLElement {
-  const setups = S.project.setups;
-  const sel = h("select", { id: "setup-select" });
-  sel.setAttribute("aria-label", "Setup");
-  setups.forEach((x, i) => sel.append(h("option", { value: String(i), textContent: x.name, selected: i === S.setupIndex })));
-  sel.addEventListener("change", () => selectSetup(Number(sel.value)));
-  const add = () => {
-    const cur = setup()!;
-    const n = setups.length + 1;
-    let name = `Setup ${n}`;
-    for (let k = n; setups.some((x) => x.name === name); k++) name = `Setup ${k + 1}`;
-    // Same stock and WCS to start with; the user changes what differs.
-    setups.push({ ...structuredClone(cur), name, operations: [] });
-    S.dirty = true;
-    selectSetup(setups.length - 1);
-    toast(`${name} added — same stock and origin as ${cur.name}; edit them below`);
-  };
-  const del = () => {
-    const cur = setup()!;
-    const n = cur.operations.length;
-    if (!confirm(`Delete setup "${cur.name}"${n ? ` and its ${n} operation(s)` : ""}?`)) return;
-    setups.splice(S.setupIndex, 1);
-    S.dirty = true;
-    selectSetup(Math.max(0, S.setupIndex - 1));
-  };
-  return h(
-    "div",
-    { className: "buttons setup-picker" },
-    h("span", { className: "inline" }, "Setup ", sel),
-    button("Add setup", add, { title: "A new setup (e.g. the part flipped) with its own operations" }),
-    button("Delete setup", del, { disabled: setups.length < 2 }),
-  );
-}
-
-const round = (v: number) => Math.round(v * 1000) / 1000;
 
 // -------------------------------------------------------------- machine ----
 
@@ -641,7 +304,7 @@ const machineSpecs: FieldSpec[] = [
 let senderPending: SenderProfile | null = null;
 
 function renderMachine() {
-  const m = S.project.machine;
+  const m = P().machine;
   const host = h("div", { className: "form" });
   const form = draftForm("machine", host, machineSpecs, machineToValues(m));
   const chooser = h("div", { className: "chooser" });
@@ -653,18 +316,20 @@ function renderMachine() {
     const next = machineFromValues(v, from);
     const err = machineCheck(next);
     if (err) return toast(err, "error");
-    S.project.machine = next;
+    const forSender = !!(pending && next.profile);
     senderPending = null;
     drafts.delete("machine");
+    // The job is for StoneSender: post every setup in its flavour.
+    edit(forSender ? `Machine from StoneSender "${next.profile}"` : "Machine limits", (q) => {
+      q.machine = next;
+      if (forSender) for (const st of q.setups) st.post = postForStoneSender(st.post, pending!.spin_up_secs);
+    });
     let msg = "Machine limits saved — generate again to update the cycle time";
     if (pending && next.profile) {
-      // The job is for StoneSender: post every setup in its flavour.
-      for (const st of S.project.setups) st.post = postForStoneSender(st.post, pending.spin_up_secs);
-      const n = S.project.setups.length;
+      const n = P().setups.length;
       const pause = pending.spin_up_secs > 0 ? `, ${pending.spin_up_secs} s spin-up pause` : "";
       if (n) msg = `Machine set from "${next.profile}"; ${n === 1 ? "the setup posts" : `all ${n} setups post`} for StoneSender${pause}`;
     }
-    changed();
     toast(msg);
   };
   const use = (p: SenderProfile) => {
@@ -736,160 +401,36 @@ function renderMachine() {
       button(m ? "Apply machine limits" : "Save machine limits", save),
       m
         ? button("Remove", () => {
-            delete S.project.machine;
             senderPending = null;
             drafts.delete("machine");
-            changed();
+            edit("Remove machine limits", (q) => {
+              delete q.machine;
+            });
           })
         : null,
     ),
   );
 }
 
-// --------------------------------------------------------------- tools ----
+// --------------------------------------------------------- tool library ----
 
-const toolSpecs: FieldSpec[] = [
-  { key: "number", label: "Tool number", type: "number", int: true, min: 1 },
-  { key: "name", label: "Description", type: "text", required: true },
-  {
-    key: "kind",
-    label: "Type",
-    type: "select",
-    options: [
-      ["FlatEndmill", "Flat endmill"],
-      ["BallEndmill", "Ball endmill"],
-      ["Drill", "Drill"],
-      ["VBit", "V-bit (engraving)"],
-      ["Chamfer", "Chamfer mill"],
-    ],
-  },
-  {
-    key: "point_angle",
-    label: "Point angle",
-    type: "number",
-    unit: "°",
-    gt: 0,
-    when: (r) => r.kind === "Drill",
-  },
-  {
-    key: "angle",
-    label: "Included angle",
-    type: "number",
-    unit: "°",
-    gt: 0,
-    when: (r) => r.kind === "VBit" || r.kind === "Chamfer",
-    hint: "Full angle of the V (90° = 45° walls)",
-  },
-  {
-    key: "tip_dia",
-    label: "Tip diameter",
-    type: "number",
-    unit: "mm",
-    min: 0,
-    when: (r) => r.kind === "VBit",
-    hint: "Flat at the tip; 0 for a sharp point",
-  },
-  { key: "diameter", label: "Diameter", type: "number", unit: "mm", gt: 0 },
-  { key: "flute_length", label: "Flute length", type: "number", unit: "mm", gt: 0 },
-  { key: "stickout", label: "Stickout", type: "number", unit: "mm", gt: 0, hint: "Length out of the holder" },
-  { key: "rpm", label: "Spindle speed", type: "number", unit: "rpm", gt: 0 },
-  { key: "cut", label: "Cutting feed", type: "number", unit: "mm/min", gt: 0 },
-  { key: "plunge", label: "Plunge feed", type: "number", unit: "mm/min", gt: 0 },
-  { key: "ramp", label: "Ramp feed", type: "number", unit: "mm/min", gt: 0, hint: "Helix / zigzag entries and tab ramps" },
-];
-
-function renderTools() {
-  const tools = S.project.tools;
-  const list = h("ul", { className: "item-list" });
-  for (const t of tools) {
-    list.append(
-      h(
-        "li",
-        { dataset: { tool: String(t.id) } },
-        h("span", { className: "grow", textContent: `T${t.number}  Ø${round(t.diameter)} — ${t.name}` }),
-        button("Edit", () => {
-          S.editingTool = t.id;
-          render();
-        }),
-        button(
-          "→ Library",
-          () =>
-            void openLibrary().then(() => {
-              S.toLibrary = t.id;
-              render();
-            }),
-          { title: "Store this tool and its feeds in your tool library" },
-        ),
-        button("Delete", () => deleteTool(t.id)),
-      ),
-    );
-  }
-  const body: (Node | null)[] = [list];
+function renderLibrary() {
+  const body: (Node | null)[] = [];
   if (S.toLibrary !== null) body.push(toLibraryEditor());
   if (S.libraryOpen) body.push(libraryPanel());
-  if (S.editingTool !== null) {
-    const editing = S.editingTool === "new" ? null : (tools.find((t) => t.id === S.editingTool) ?? null);
-    const host = h("div", { className: "form" });
-    const form = draftForm(
-      `tool:${S.editingTool}`,
-      host,
-      toolSpecs,
-      editing
-        ? toolToValues(editing)
-        : { number: tools.reduce((m, t) => Math.max(m, t.number), 0) + 1, name: "Flat endmill", kind: "FlatEndmill" },
-    );
-    const save = () => {
-      const v = form.read() as unknown as ToolValues | null;
-      if (!v) return;
-      if (tools.some((t) => t.number === v.number && t.id !== editing?.id)) return toast(`T${v.number} already exists`, "error");
-      const tool = toolFromValues(editing?.id ?? nextId(tools), v, editing ?? undefined);
-      if (editing) Object.assign(editing, tool);
-      else tools.push(tool);
-      drafts.delete(`tool:${S.editingTool}`);
-      S.editingTool = null;
-      changed();
-    };
-    body.push(
-      h(
-        "div",
-        { className: "editor" },
-        h("h3", { textContent: editing ? `Edit T${editing.number}` : "New tool" }),
-        h("p", {
-          className: "note",
-          textContent: "StonePath has no built-in feeds and speeds. Enter values for your machine, tool and material.",
-        }),
-        host,
-        h(
-          "div",
-          { className: "buttons" },
-          button(editing ? "Apply" : "Add tool", save, { primary: true }),
-          button("Cancel", () => {
-            drafts.delete(`tool:${S.editingTool}`);
-            S.editingTool = null;
-            render();
-          }),
-        ),
-      ),
-    );
-  } else {
-    body.push(
-      h(
-        "div",
-        { className: "buttons" },
-        button("Add tool…", () => {
-          S.editingTool = "new";
+  body.push(
+    h(
+      "div",
+      { className: "buttons" },
+      button(S.libraryOpen ? "Close library" : "Open tool library…", () => {
+        if (S.libraryOpen) {
+          S.libraryOpen = false;
           render();
-        }),
-        button(S.libraryOpen ? "Close library" : "Tool library…", () => {
-          if (S.libraryOpen) {
-            S.libraryOpen = false;
-            render();
-          } else void openLibrary();
-        }),
-      ),
-    );
-  }
-  section("sec-tools", "Tools", ...body);
+        } else void openLibrary();
+      }),
+    ),
+  );
+  section("sec-tools", "Tool library", ...body);
 }
 
 async function openLibrary() {
@@ -914,7 +455,7 @@ async function saveLibrary(next: ToolLibrary) {
 }
 
 function toLibraryEditor(): HTMLElement {
-  const t = S.project.tools.find((x) => x.id === S.toLibrary);
+  const t = P().tools.find((x) => x.id === S.toLibrary);
   const known = S.library ? materials(S.library) : [];
   const host = h("div", { className: "form" });
   const key = `lib:${S.toLibrary}`;
@@ -974,15 +515,19 @@ function libraryPanel(): HTMLElement {
     const add = () => {
       const preset = lt.presets[Number(pick.value)];
       if (!preset) return toast("This tool has no presets", "error");
-      const tools = S.project.tools;
+      const tools = P().tools;
       const tool = toolFromLibrary(lt, preset, nextId(tools), freeToolNumber(tools, lt.number));
-      tools.push(tool);
-      changed();
+      edit(`Add T${tool.number} from the library`, (q) => {
+        q.tools.push(tool);
+      });
       toast(`Added T${tool.number} with ${preset.material} feeds${tool.number !== lt.number ? ` (T${lt.number} was taken)` : ""}`);
     };
     const del = () => {
-      if (!confirm(`Remove ${lt.name} from the tool library?`)) return;
-      void saveLibrary({ ...lib, tools: lib.tools.filter((x) => x.id !== lt.id) });
+      void confirmDelete(`${lt.name} from the tool library`, "This changes your library file, not the project, and cannot be undone.").then(
+        (yes) => {
+          if (yes) void saveLibrary({ ...lib, tools: lib.tools.filter((x) => x.id !== lt.id) });
+        },
+      );
     };
     const presets = h(
       "ul",
@@ -1053,919 +598,6 @@ function libraryPanel(): HTMLElement {
   );
 }
 
-function deleteTool(id: number) {
-  const users = S.project.setups.flatMap((s) => s.operations).filter((o) => o.tool_id === id);
-  if (users.length) return toast(`Tool is used by: ${users.map((o) => o.name).join(", ")}`, "error");
-  S.project.tools = S.project.tools.filter((t) => t.id !== id);
-  changed();
-}
-
-// ---------------------------------------------------------- operations ----
-
-const toolField = (fits: (t: Tool) => boolean = () => true): FieldSpec => ({
-  key: "tool_id",
-  label: "Tool",
-  type: "select",
-  options: S.project.tools.filter(fits).map((t) => [String(t.id), `T${t.number} Ø${round(t.diameter)} ${t.name}`]),
-});
-
-/** Engrave and 2D Chamfer cut with the tool's cone. */
-const isCone = (t: Tool) => t.kind.type === "VBit" || t.kind.type === "Chamfer";
-
-const heightFields: FieldSpec[] = [
-  { key: "clearance", label: "Clearance above stock", type: "number", unit: "mm", min: 0 },
-  { key: "retract", label: "Retract above stock", type: "number", unit: "mm", min: 0 },
-  { key: "feed_height", label: "Feed height above stock", type: "number", unit: "mm", min: 0 },
-];
-
-const directionField: FieldSpec = {
-  key: "direction",
-  label: "Direction",
-  type: "select",
-  options: [
-    ["Climb", "Climb"],
-    ["Conventional", "Conventional"],
-  ],
-};
-
-const leadFields: FieldSpec[] = [
-  {
-    key: "lead",
-    label: "Lead in/out",
-    type: "select",
-    options: [
-      ["Arc", "Tangent arc (90°)"],
-      ["Line", "Tangent line"],
-      ["None", "None"],
-    ],
-  },
-  {
-    key: "lead_size",
-    label: "Lead radius / length",
-    type: "number",
-    unit: "mm",
-    gt: 0,
-    when: (r) => r.lead !== "None",
-  },
-];
-
-const stayDownField: FieldSpec = {
-  key: "stay_down_distance",
-  label: "Stay down within",
-  type: "number",
-  unit: "mm",
-  min: 0,
-  hint: "Feed across at depth instead of retracting when the next entry is this close and the way is already cut. 0 = always retract.",
-};
-
-const finishingFields: FieldSpec[] = [
-  { key: "finishing_passes", label: "Finishing passes", type: "number", int: true, min: 0 },
-  {
-    key: "finishing_stepover",
-    label: "Finishing stepover",
-    type: "number",
-    unit: "mm",
-    gt: 0,
-    when: (r) => Number(r.finishing_passes) > 0,
-  },
-];
-
-function contourSpecs(): FieldSpec[] {
-  const tabs = (r: RawValues) => r.tabs === true;
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField(),
-    {
-      key: "side",
-      label: "Side",
-      type: "select",
-      options: [
-        ["Outside", "Outside the profile"],
-        ["Inside", "Inside the profile"],
-        ["On", "On the line (tool center)"],
-      ],
-    },
-    directionField,
-    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
-    { key: "multiple_depths", label: "Multiple depths", type: "checkbox" },
-    {
-      key: "max_stepdown",
-      label: "Max stepdown",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.multiple_depths === true,
-    },
-    { key: "stock_to_leave_wall", label: "Wall stock to leave", type: "number", unit: "mm", min: 0 },
-    { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
-    ...finishingFields,
-    ...leadFields,
-    { key: "tabs", label: "Tabs", type: "checkbox", hint: "Leave bridges that hold the part on the deepest passes" },
-    {
-      key: "tab_placement",
-      label: "Tab placement",
-      type: "select",
-      options: [
-        ["Count", "Number of tabs per profile"],
-        ["Spacing", "Approximate spacing"],
-      ],
-      when: tabs,
-    },
-    {
-      key: "tab_count",
-      label: "Tabs per profile",
-      type: "number",
-      int: true,
-      gt: 0,
-      when: (r) => tabs(r) && r.tab_placement === "Count",
-    },
-    {
-      key: "tab_spacing",
-      label: "Tab spacing",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => tabs(r) && r.tab_placement === "Spacing",
-    },
-    {
-      key: "tab_width",
-      label: "Tab width",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: tabs,
-      hint: "Narrowest width of the bridge; the raised section is this plus the tool diameter.",
-    },
-    { key: "tab_height", label: "Tab height", type: "number", unit: "mm", gt: 0, when: tabs, hint: "Above the floor" },
-    {
-      key: "tab_shape",
-      label: "Tab shape",
-      type: "select",
-      options: [
-        ["Rectangular", "Rectangular (step up and down)"],
-        ["Triangular", "Triangular (ramp up and down)"],
-      ],
-      when: tabs,
-    },
-    stayDownField,
-    ...heightFields,
-  ];
-}
-
-function pocketSpecs(): FieldSpec[] {
-  const ramps = (r: RawValues) => r.ramp !== "Plunge";
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField(),
-    directionField,
-    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
-    { key: "max_stepdown", label: "Max stepdown", type: "number", unit: "mm", gt: 0 },
-    { key: "stepover", label: "Stepover", type: "number", unit: "mm", gt: 0, hint: "At most the tool diameter" },
-    { key: "stock_to_leave_wall", label: "Wall stock to leave", type: "number", unit: "mm", min: 0 },
-    { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
-    {
-      key: "rest_machining",
-      label: "Rest machining",
-      type: "checkbox",
-      hint: "Only clear what the pockets before this one in the setup (larger tools) could not reach, e.g. corners",
-    },
-    ...finishingFields,
-    {
-      key: "ramp",
-      label: "Entry",
-      type: "select",
-      options: [
-        ["Helix", "Helix (falls back to zigzag, then plunge)"],
-        ["Zigzag", "Zigzag (falls back to plunge)"],
-        ["Plunge", "Plunge"],
-      ],
-    },
-    {
-      key: "ramp_size",
-      label: "Helix diameter / zigzag length",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: ramps,
-      hint: "Of the tool center path",
-    },
-    { key: "ramp_angle", label: "Ramp angle", type: "number", unit: "°", gt: 0, when: ramps },
-    {
-      key: "min_ramp_dia",
-      label: "Smallest ramp",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: ramps,
-      hint: "Helix diameter / zigzag length below which the next fallback is used",
-    },
-    stayDownField,
-    ...leadFields.map((f) => (f.key === "lead" ? { ...f, label: "Finishing lead in/out" } : f)),
-    ...heightFields,
-  ];
-}
-
-function drillSpecs(): FieldSpec[] {
-  const pecks = (r: RawValues) => r.cycle !== "Simple";
-  const filter = (r: RawValues) => r.use_filter === true;
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField(),
-    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0, hint: "Tool tip depth" },
-    {
-      key: "cycle",
-      label: "Cycle",
-      type: "select",
-      options: [
-        ["Simple", "Simple (one plunge)"],
-        ["Peck", "Peck (full retract)"],
-        ["ChipBreak", "Chip break (short retract)"],
-      ],
-    },
-    { key: "q", label: "Peck depth", type: "number", unit: "mm", gt: 0, when: pecks },
-    {
-      key: "chip_retract",
-      label: "Chip-break retract",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.cycle === "ChipBreak",
-    },
-    { key: "dwell", label: "Dwell at bottom", type: "number", unit: "s", min: 0 },
-    { key: "use_filter", label: "Only holes in a diameter range", type: "checkbox" },
-    { key: "filter_min", label: "Min diameter", type: "number", unit: "mm", min: 0, when: filter },
-    { key: "filter_max", label: "Max diameter", type: "number", unit: "mm", min: 0, when: filter },
-    ...heightFields,
-  ];
-}
-
-function faceSpecs(): FieldSpec[] {
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField(),
-    {
-      key: "pattern",
-      label: "Pattern",
-      type: "select",
-      options: [
-        ["Raster", "Raster (zigzag lines)"],
-        ["Spiral", "Spiral (rings outside-in)"],
-      ],
-    },
-    directionField,
-    {
-      key: "depth",
-      label: "Face down to",
-      type: "number",
-      unit: "mm",
-      min: 0,
-      hint: "Below the drawing top; 0 = the drawing top",
-    },
-    { key: "multiple_depths", label: "Multiple depths", type: "checkbox" },
-    {
-      key: "max_stepdown",
-      label: "Max stepdown",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.multiple_depths === true,
-    },
-    { key: "stepover", label: "Stepover", type: "number", unit: "mm", gt: 0, hint: "At most the tool diameter" },
-    {
-      key: "overhang",
-      label: "Overhang",
-      type: "number",
-      unit: "mm",
-      min: 0,
-      hint: "How far the tool center goes past the stock edge; at least the tool radius clears the edges",
-    },
-    { key: "angle", label: "Raster angle", type: "number", unit: "°", when: (r) => r.pattern === "Raster" },
-    ...heightFields,
-  ];
-}
-
-function boreSpecs(): FieldSpec[] {
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField((t) => t.kind.type === "FlatEndmill" || t.kind.type === "BallEndmill"),
-    directionField,
-    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
-    {
-      key: "pitch",
-      label: "Helix pitch",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      hint: "Z drop per revolution; at most the flute length",
-    },
-    { key: "stock_to_leave_wall", label: "Wall stock to leave", type: "number", unit: "mm", min: 0 },
-    { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
-    { key: "finishing_pass", label: "Finishing pass", type: "checkbox", hint: "A last ring at full depth" },
-    {
-      key: "finishing_stepover",
-      label: "Finishing stepover",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.finishing_pass === true,
-    },
-    ...heightFields,
-  ];
-}
-
-/** Slot and Trace: tool center on the line. */
-function pathSpecs(): FieldSpec[] {
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField(),
-    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
-    { key: "multiple_depths", label: "Multiple depths", type: "checkbox" },
-    {
-      key: "max_stepdown",
-      label: "Max stepdown",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.multiple_depths === true,
-    },
-    { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
-    ...heightFields,
-  ];
-}
-
-function engraveSpecs(): FieldSpec[] {
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField(isCone),
-    {
-      key: "target",
-      label: "Size by",
-      type: "select",
-      options: [
-        ["Width", "Width at the surface"],
-        ["Depth", "Depth"],
-      ],
-    },
-    {
-      key: "width",
-      label: "Cut width",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.target === "Width",
-      hint: "The depth follows from the V angle and tip",
-    },
-    {
-      key: "engrave_depth",
-      label: "Depth below drawing",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.target === "Depth",
-    },
-    { key: "multiple_depths", label: "Multiple depths", type: "checkbox" },
-    {
-      key: "max_stepdown",
-      label: "Max stepdown",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      when: (r) => r.multiple_depths === true,
-    },
-    ...heightFields,
-  ];
-}
-
-function chamferSpecs(): FieldSpec[] {
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField(isCone),
-    directionField,
-    {
-      key: "chamfer_width",
-      label: "Chamfer width",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      hint: "Measured across the top; the depth follows from the tool angle",
-    },
-    {
-      key: "tip_offset",
-      label: "Tip offset",
-      type: "number",
-      unit: "mm",
-      min: 0,
-      hint: "Extra depth so the tip runs below the chamfer's lower edge (0 = tip on the edge)",
-    },
-    ...heightFields,
-  ];
-}
-
-function adaptiveSpecs(): FieldSpec[] {
-  return [
-    { key: "name", label: "Name", type: "text", required: true },
-    toolField((t) => t.kind.type === "FlatEndmill" || t.kind.type === "BallEndmill"),
-    directionField,
-    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
-    { key: "max_stepdown", label: "Max stepdown", type: "number", unit: "mm", gt: 0 },
-    {
-      key: "optimal_load",
-      label: "Optimal load",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      hint: "Radial engagement to hold (less than the tool diameter); from your tool maker's data",
-    },
-    {
-      key: "min_cutting_radius",
-      label: "Min cutting radius",
-      type: "number",
-      unit: "mm",
-      min: 0,
-      hint: "Tightest turn into the material (0 = any)",
-    },
-    { key: "stock_to_leave_wall", label: "Wall stock to leave", type: "number", unit: "mm", min: 0 },
-    { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
-    {
-      key: "helix_dia",
-      label: "Helix diameter",
-      type: "number",
-      unit: "mm",
-      gt: 0,
-      hint: "Largest entry helix (tool center path); smaller where there is less room",
-    },
-    { key: "helix_angle", label: "Helix angle", type: "number", unit: "°", gt: 0, hint: "From horizontal, under 90" },
-    stayDownField,
-    ...heightFields,
-  ];
-}
-
-type EditableType =
-  | "Adaptive2D"
-  | "Contour2D"
-  | "Pocket2D"
-  | "Drill"
-  | "Face"
-  | "Bore"
-  | "Slot"
-  | "Trace"
-  | "Engrave"
-  | "Chamfer2D";
-
-interface OpKind {
-  title: string;
-  specs(): FieldSpec[];
-  initial(n: number, tool_id: number, refs: number[]): object;
-  toValues(op: Operation): object;
-  build(v: Values, refs: number[], base?: Operation): Operation;
-  limits(op: Operation): string[];
-  /** Note shown above the form about which geometry the op uses. */
-  geometry: "profiles" | "circles" | "none";
-  /** What to click in the view, for the geometry note. */
-  pick?: string;
-  /** Extra line for the geometry note. */
-  note?: string;
-  /** Tools this op can use (all if absent), and what to say if none can. */
-  tools?: { fits(t: Tool): boolean; missing: string };
-  check?(v: Values): string | null;
-}
-
-function stepoverCheck(v: Values): string | null {
-  const t = S.project.tools.find((x) => x.id === v.tool_id);
-  return t && Number(v.stepover) > t.diameter ? `Stepover must be at most the tool diameter (${round(t.diameter)} mm)` : null;
-}
-
-const OP_KINDS: Record<EditableType, OpKind> = {
-  Adaptive2D: {
-    title: "2D Adaptive",
-    specs: adaptiveSpecs,
-    initial: (n, tool) => defaultAdaptiveValues(`Adaptive ${n}`, tool),
-    toValues: (op) => adaptiveToValues(op as AdaptiveOp),
-    build: (v, refs, base) => adaptiveFromValues(v as unknown as AdaptiveValues, refs, base as AdaptiveOp | undefined),
-    limits: (op) => adaptiveFormLimitations(op as AdaptiveOp),
-    geometry: "profiles",
-    pick: "closed outlines (inner ones are islands)",
-    note: "Holds the load at every point; enters by helix, then a last pass along the walls.",
-    tools: {
-      fits: (t) => t.kind.type === "FlatEndmill" || t.kind.type === "BallEndmill",
-      missing: "2D Adaptive needs an endmill — add one first",
-    },
-    check: (v) => {
-      const t = S.project.tools.find((x) => x.id === v.tool_id);
-      if (t && Number(v.optimal_load) >= t.diameter)
-        return `Optimal load must be less than the tool diameter (${round(t.diameter)} mm)`;
-      return Number(v.helix_angle) >= 90 ? "Helix angle must be under 90°" : null;
-    },
-  },
-  Contour2D: {
-    title: "2D Contour",
-    specs: contourSpecs,
-    initial: (n, tool, refs) => defaultContourValues(`Contour ${n}`, tool, suggestedSide(refs)),
-    toValues: (op) => contourToValues(op as ContourOp),
-    build: (v, refs, base) => contourFromValues(v as unknown as ContourValues, refs, base as ContourOp | undefined),
-    limits: (op) => contourFormLimitations(op as ContourOp),
-    geometry: "profiles",
-  },
-  Pocket2D: {
-    title: "2D Pocket",
-    specs: pocketSpecs,
-    initial: (n, tool) => defaultPocketValues(`Pocket ${n}`, tool),
-    toValues: (op) => pocketToValues(op as PocketOp),
-    build: (v, refs, base) => pocketFromValues(v as unknown as PocketValues, refs, base as PocketOp | undefined),
-    limits: (op) => pocketFormLimitations(op as PocketOp),
-    geometry: "profiles",
-    check: stepoverCheck,
-  },
-  Drill: {
-    title: "Drill",
-    specs: drillSpecs,
-    initial: (n, tool) => defaultDrillValues(`Drill ${n}`, tool),
-    toValues: (op) => drillToValues(op as DrillOp),
-    build: (v, refs, base) => drillFromValues(v as unknown as DrillValues, refs, base as DrillOp | undefined),
-    limits: (op) => drillFormLimitations(op as DrillOp),
-    geometry: "circles",
-    check: (v) =>
-      v.use_filter === true && Number(v.filter_min) > Number(v.filter_max) ? "Min diameter is above max diameter" : null,
-  },
-  Face: {
-    title: "Face",
-    specs: faceSpecs,
-    initial: (n, tool) => defaultFaceValues(`Face ${n}`, tool),
-    toValues: (op) => faceToValues(op as FaceOp),
-    build: (v, _refs, base) => faceFromValues(v as unknown as FaceValues, base as FaceOp | undefined),
-    limits: (op) => faceFormLimitations(op as FaceOp),
-    geometry: "none",
-    check: stepoverCheck,
-  },
-  Bore: {
-    title: "Bore",
-    specs: boreSpecs,
-    initial: (n, tool) => defaultBoreValues(`Bore ${n}`, tool),
-    toValues: (op) => boreToValues(op as BoreOp),
-    build: (v, refs, base) => boreFromValues(v as unknown as BoreValues, refs, base as BoreOp | undefined),
-    limits: m5FormLimitations,
-    geometry: "circles",
-    pick: "circles to bore",
-    note: "Helical ramp down the hole, then a ring at full depth.",
-    tools: {
-      fits: (t) => t.kind.type === "FlatEndmill" || t.kind.type === "BallEndmill",
-      missing: "Bore needs an endmill — add one first",
-    },
-    check: (v) => {
-      const t = S.project.tools.find((x) => x.id === v.tool_id);
-      return t && Number(v.pitch) > t.flute_length
-        ? `Pitch must be at most the flute length (${round(t.flute_length)} mm)`
-        : null;
-    },
-  },
-  Slot: {
-    title: "Slot",
-    specs: pathSpecs,
-    initial: (n, tool) => defaultPathValues(`Slot ${n}`, tool),
-    toValues: (op) => pathToValues(op as SlotOp),
-    build: (v, refs, base) => slotFromValues(v as unknown as PathValues, refs, base as SlotOp | undefined),
-    limits: m5FormLimitations,
-    geometry: "profiles",
-    pick: "slot outlines (as wide as the tool) or center lines",
-    note: "Full-width cut along the slot's center line.",
-  },
-  Trace: {
-    title: "Trace",
-    specs: pathSpecs,
-    initial: (n, tool) => defaultPathValues(`Trace ${n}`, tool),
-    toValues: (op) => pathToValues(op as TraceOp),
-    build: (v, refs, base) => traceFromValues(v as unknown as PathValues, refs, base as TraceOp | undefined),
-    limits: m5FormLimitations,
-    geometry: "profiles",
-    pick: "lines or outlines",
-    note: "Tool center follows the geometry exactly (no offset).",
-  },
-  Engrave: {
-    title: "Engrave",
-    specs: engraveSpecs,
-    initial: (n, tool) => defaultEngraveValues(`Engrave ${n}`, tool),
-    toValues: (op) => engraveToValues(op as EngraveOp),
-    build: (v, refs, base) => engraveFromValues(v as unknown as EngraveValues, refs, base as EngraveOp | undefined),
-    limits: m5FormLimitations,
-    geometry: "profiles",
-    pick: "lines or outlines",
-    note: "V-bit on the geometry; the cut is as wide as the V at the surface.",
-    tools: { fits: isCone, missing: "Engraving needs a V-bit or chamfer mill — add one first" },
-  },
-  Chamfer2D: {
-    title: "2D Chamfer",
-    specs: chamferSpecs,
-    initial: (n, tool) => defaultChamferValues(`Chamfer ${n}`, tool),
-    toValues: (op) => chamferToValues(op as ChamferOp),
-    build: (v, refs, base) => chamferFromValues(v as unknown as ChamferValues, refs, base as ChamferOp | undefined),
-    limits: m5FormLimitations,
-    geometry: "profiles",
-    pick: "closed outlines",
-    note: "Outside outer outlines, inside holes (decided by nesting).",
-    tools: { fits: isCone, missing: "2D Chamfer needs a chamfer mill or V-bit — add one first" },
-  },
-};
-
-const isEditable = (t: Operation["type"]): t is EditableType => t in OP_KINDS;
-
-/** A profile counts as a hole if a different closed profile encloses its bbox. */
-function looksLikeHole(p: Profile, all: Profile[]): boolean {
-  const b = profileBBox(p);
-  return all.some((q) => {
-    if (q.id === p.id || !isClosed(q)) return false;
-    const c = profileBBox(q);
-    return c.min.x < b.min.x && c.min.y < b.min.y && c.max.x > b.max.x && c.max.y > b.max.y;
-  });
-}
-
-function suggestedSide(refs: number[]): ContourSide {
-  const ps = refs.map((id) => S.project.geometry.find((p) => p.id === id)).filter((p): p is Profile => !!p);
-  if (ps.some((p) => !isClosed(p))) return "On";
-  if (ps.length && ps.every((p) => looksLikeHole(p, S.project.geometry))) return "Inside";
-  return "Outside";
-}
-
-function crossCheckHeights(v: Values): string | null {
-  const [c, r, f] = [Number(v.clearance), Number(v.retract), Number(v.feed_height)];
-  if (!(c >= r && r >= f)) return "Heights must satisfy clearance ≥ retract ≥ feed height";
-  if (!S.project.tools.some((t) => t.id === v.tool_id)) return "Choose a tool";
-  return null;
-}
-
-function renderOps() {
-  const s = setup();
-  if (!s) {
-    section("sec-ops", "Operations", h("p", { className: "muted", textContent: "Create a setup first." }));
-    return;
-  }
-  const ops = s.operations;
-  const list = h("ul", { className: "item-list ops" });
-  ops.forEach((op, i) => {
-    const en = h("input", { type: "checkbox", checked: op.enabled, title: "Enabled" });
-    en.addEventListener("change", () => {
-      op.enabled = en.checked;
-      changed();
-    });
-    const tool = S.project.tools.find((t) => t.id === op.tool_id);
-    const row = h(
-      "li",
-      { dataset: { op: String(i) }, className: S.activeOp === i ? "active" : "" },
-      en,
-      h("span", {
-        className: "grow clickable",
-        textContent: `${op.name} — ${opTypeName(op)}${"side" in op ? ` ${String(op.side).toLowerCase()}` : ""}, T${tool?.number ?? "?"}, ${op.geometry_refs.length} profile(s)`,
-      }),
-      button("↑", () => moveOp(i, -1), { disabled: i === 0, title: "Move up" }),
-      button("↓", () => moveOp(i, 1), { disabled: i === ops.length - 1, title: "Move down" }),
-      isEditable(op.type)
-        ? button("Edit", () => {
-            S.editingOp = i;
-            S.editRefs = [...op.geometry_refs];
-            S.activeOp = i;
-            render();
-          })
-        : null,
-      button("Delete", () => {
-        if (!confirm(`Delete operation "${op.name}"?`)) return;
-        ops.splice(i, 1);
-        dropOpDrafts();
-        if (S.editingOp !== null && S.editingOp !== "new") S.editingOp = null;
-        S.activeOp = null;
-        changed();
-      }),
-    );
-    row.querySelector(".clickable")!.addEventListener("click", () => {
-      S.activeOp = i;
-      S.selection = new Set(op.geometry_refs);
-      render();
-    });
-    list.append(row);
-  });
-
-  const body: (Node | null)[] = [list];
-  const add = (type: EditableType, label: string) =>
-    button(
-      label,
-      () => {
-        if (!S.project.tools.length) return toast("Add a tool first", "error");
-        const need = OP_KINDS[type].tools;
-        if (need && !S.project.tools.some(need.fits)) return toast(need.missing, "error");
-        S.editingOp = "new";
-        S.newOpType = type;
-        S.editRefs = type === "Face" ? [] : [...S.selection];
-        render();
-      },
-      { primary: ops.length === 0 && type === "Contour2D" },
-    );
-  if (S.editingOp !== null) body.push(opEditor(ops));
-  else
-    body.push(
-      h(
-        "div",
-        { className: "buttons" },
-        add("Face", "Add Face…"),
-        add("Pocket2D", "Add Pocket…"),
-        add("Adaptive2D", "Add 2D Adaptive…"),
-        add("Drill", "Add Drill…"),
-        add("Contour2D", "Add 2D Contour…"),
-        add("Bore", "Add Bore…"),
-        add("Slot", "Add Slot…"),
-        add("Trace", "Add Trace…"),
-        add("Engrave", "Add Engrave…"),
-        add("Chamfer2D", "Add 2D Chamfer…"),
-      ),
-    );
-  section("sec-ops", "Operations", ...body);
-}
-
-function opDraftKey(): string {
-  return S.editingOp === "new" ? `op:new:${S.newOpType}` : `op:${S.editingOp}`;
-}
-
-function geometryNote(kind: OpKind, refs: number[]): HTMLElement {
-  if (kind.geometry === "none")
-    return h("p", { className: "note", textContent: "Geometry: none needed — faces the stock outline." });
-  const what = kind.pick ?? (kind.geometry === "circles" ? "circles to drill" : "outlines");
-  return h(
-    "p",
-    { className: refs.length ? "note" : "note warn" },
-    refs.length
-      ? `Geometry: ${refs.map((r) => `#${r}`).join(", ")} — click ${what} in the view to change.`
-      : `Geometry: none — click ${what} in the view (Shift/Ctrl adds).`,
-    kind.note ? h("br") : null,
-    kind.note ?? null,
-  );
-}
-
-function opEditor(ops: Operation[]): HTMLElement {
-  const editing = S.editingOp === "new" ? null : ops[S.editingOp!];
-  const type = editing && isEditable(editing.type) ? editing.type : S.newOpType;
-  const kind = OP_KINDS[type];
-  const host = h("div", { className: "form" });
-  const n = ops.length + 1;
-  const firstTool = S.project.tools.find(kind.tools?.fits ?? (() => true));
-  const initial = editing ? kind.toValues(editing) : kind.initial(n, firstTool?.id ?? 0, S.editRefs);
-  const key = opDraftKey();
-  const form = draftForm(key, host, kind.specs(), initial);
-  const refs = S.editRefs;
-  const limits = editing ? kind.limits(editing) : [];
-  const save = () => {
-    const v = form.read();
-    if (!v) return;
-    const vals: Values = { ...v, tool_id: Number(v.tool_id) };
-    const err = crossCheckHeights(vals) ?? kind.check?.(vals) ?? null;
-    if (err) return toast(err, "error");
-    if (kind.geometry !== "none" && !refs.length)
-      return toast("Select at least one profile (click it in the view)", "error");
-    const op = kind.build(vals, refs, editing ?? undefined);
-    if (editing) ops[S.editingOp as number] = op;
-    else ops.push(op);
-    S.activeOp = editing ? (S.editingOp as number) : ops.length - 1;
-    S.selection = new Set(refs);
-    drafts.delete(key);
-    S.editingOp = null;
-    changed();
-  };
-  return h(
-    "div",
-    { className: "editor" },
-    h("h3", { textContent: editing ? `Edit ${editing.name}` : `New ${kind.title}` }),
-    geometryNote(kind, refs),
-    limits.length ? h("p", { className: "note warn", textContent: `Saving from this form will reset: ${limits.join("; ")}.` }) : null,
-    host,
-    h(
-      "div",
-      { className: "buttons" },
-      button(editing ? "Apply" : "Add operation", save, { primary: true }),
-      button("Cancel", () => {
-        drafts.delete(key);
-        S.editingOp = null;
-        render();
-      }),
-    ),
-  );
-}
-
-/** Op drafts are keyed by index; drop them when indices shift. */
-function dropOpDrafts() {
-  for (const k of [...drafts.keys()]) if (k.startsWith("op:")) drafts.delete(k);
-}
-
-function moveOp(i: number, d: number) {
-  dropOpDrafts();
-  if (S.editingOp !== "new") S.editingOp = null;
-  const ops = setup()!.operations;
-  const [op] = ops.splice(i, 1);
-  ops.splice(i + d, 0, op);
-  S.activeOp = i + d;
-  changed();
-}
-
-// ------------------------------------------------------------ generate ----
-
-async function generate() {
-  await busy(async () => {
-    const r = await backend.generate(S.project, S.setupIndex);
-    S.generated = r;
-    S.stale = false;
-    viewer.setToolpaths(r.paths);
-    render();
-    if (!r.gcode) toast("Validation found errors — export is blocked until they are fixed", "error");
-  });
-}
-
-function renderGenerate() {
-  const s = setup();
-  const g = S.generated;
-  useShell.getState().setOutput({
-    gcode: g?.gcode ?? null,
-    issues: g?.issues ?? [],
-    stale: S.stale,
-    generated: !!g,
-  });
-  const enabled = s?.operations.filter((o) => o.enabled).length ?? 0;
-  const body: (Node | null)[] = [
-    h(
-      "div",
-      { className: "buttons" },
-      button("Generate toolpaths", generate, { primary: true, disabled: !s || enabled === 0 }),
-      button("Export G-code…", exportNc, {
-        disabled: !g?.gcode || S.stale,
-        title: S.stale ? "Generate again first" : g && !g.gcode ? "Fix the errors first" : "",
-      }),
-      button(S.sim ? "Restart simulation" : "Simulate", startSim, {
-        disabled: !s || enabled === 0,
-        title: "Remove stock along the toolpaths and play it back",
-      }),
-    ),
-  ];
-  if (!s) body.push(h("p", { className: "muted", textContent: "Create a setup and an operation first." }));
-  if (g) {
-    const errors = g.issues.filter((i) => i.severity === "Error").length;
-    const warns = g.issues.length - errors;
-    body.push(
-      h("p", {
-        className: `status ${errors ? "bad" : "good"}`,
-        textContent: errors
-          ? `${errors} error(s), ${warns} warning(s) — G-code blocked.`
-          : `OK — ${g.paths.length} toolpath(s), ${g.gcode!.split("\n").length - 1} lines of G-code${warns ? `, ${warns} warning(s)` : ""}.`,
-      }),
-    );
-    if (S.stale) body.push(h("p", { className: "note warn", textContent: "The project changed since this was generated." }));
-    const e = g.estimate;
-    body.push(
-      h(
-        "details",
-        { className: "estimate" },
-        h("summary", { textContent: estimateSummary(e) }),
-        h(
-          "ul",
-          {},
-          ...e.ops.map((o) => h("li", { textContent: `${o.op_name}: ${fmtDuration(o.secs)}` })),
-          e.dwell_secs ? h("li", { textContent: `Dwells: ${fmtDuration(e.dwell_secs)}` }) : null,
-          e.rapid_known && e.tool_changes
-            ? h("li", { textContent: `Tool changes: ${e.tool_changes} × ${round(e.tool_change_secs / e.tool_changes)} s` })
-            : null,
-          h("li", {
-            className: "muted",
-            textContent: `Path: ${round(e.cut_length / 1000)} m cutting, ${round(e.rapid_length / 1000)} m rapid. Per-op times include their rapids${e.rapid_known ? "" : " (unknown)"}.`,
-          }),
-        ),
-      ),
-    );
-    if (g.issues.length)
-      body.push(
-        h(
-          "ul",
-          { className: "issues" },
-          ...g.issues.map((i) =>
-            h(
-              "li",
-              { className: i.severity.toLowerCase() },
-              h("b", { textContent: `${i.severity}: ` }),
-              `[${i.op}]${i.move_index !== null ? ` move ${i.move_index}` : ""} ${i.message}`,
-            ),
-          ),
-        ),
-      );
-  }
-  section("sec-generate", "Generate & export", ...body);
-}
-
-async function exportNc() {
-  const g = S.generated;
-  if (!g?.gcode || S.stale) return;
-  const stem = S.path ? baseName(S.path).replace(/\.stonepath\.json$|\.json$/i, "") : "part";
-  // One file per setup: name it after the setup when there are several.
-  const s = setup();
-  const base =
-    S.project.setups.length > 1 && s ? `${stem}-${s.name.replace(/[^\w.-]+/g, "_")}` : stem;
-  await busy(async () => {
-    const p = await backend.exportNc(g.gcode!, `${base}.nc`);
-    if (p) toast(`Exported ${baseName(p)}`);
-  });
-}
-
 // ---------------------------------------------------------- simulation ----
 
 const SPEEDS = [1, 5, 20, 50, 200, 1000];
@@ -1974,9 +606,11 @@ let simLast = 0;
 let simBar: { slider: HTMLInputElement; time: HTMLElement; op: HTMLElement } | null = null;
 
 async function startSim() {
+  const s = P().setups[Q().setupIndex];
+  if (!s?.operations.some((o) => o.enabled)) return toast("Nothing to simulate: add an operation to this setup", "error");
   stopSim();
   await busy(async () => {
-    const info = await backend.simStart(S.project, S.setupIndex);
+    const info = await backend.simStart(P(), Q().setupIndex);
     S.sim = { info, t: 0, target: 0, playing: false, speed: 50, path: 0 };
     viewer.setSim(info);
     render();
@@ -2004,7 +638,7 @@ async function simSeekNow() {
       if (f.patch) viewer.applyPatch(f.patch.rect, decodeHeights(f.patch.z));
       s.t = f.t;
       s.path = f.path;
-      viewer.setToolMarker(f.pos, S.project.tools.find((t) => t.id === f.tool_id) ?? null);
+      viewer.setToolMarker(f.pos, P().tools.find((t) => t.id === f.tool_id) ?? null);
       viewer.render();
       updateSimBar();
       if (s.target === want) break;
@@ -2105,6 +739,7 @@ function renderToolbar() {
   bar.replaceChildren(
     button("Top", () => viewer.view("top")),
     button("Iso", () => viewer.view("iso")),
+    button("Simulate", () => void startSim(), { title: "Remove stock along the toolpaths of the shown setup and play it back" }),
     h("span", { className: "sep" }),
     ...MOVE_KINDS.map((k) => {
       const cb = h("input", { type: "checkbox", checked: true });
@@ -2118,28 +753,85 @@ function renderToolbar() {
 
 // ---------------------------------------------------------------- boot ----
 
+function baseName(p: string): string {
+  return p.split(/[\\/]/).pop() ?? p;
+}
+
+/** Keep the view and the panels in step with the project store. */
+function follow() {
+  useProject.subscribe((s, b) => {
+    const projectChanged = s.project !== b.project;
+    if (projectChanged && S.sim) {
+      // The simulation shows the project as it was: drop it.
+      stopSim();
+      renderSimBar();
+    }
+    if (s.project.geometry !== b.project.geometry) void refreshGeometry();
+    const setup = s.project.setups[s.setupIndex] ?? null;
+    const before = b.project.setups[b.setupIndex] ?? null;
+    if (setup?.stock !== before?.stock || setup?.wcs_origin !== before?.wcs_origin) {
+      viewer.setStock(setup?.stock ?? null);
+      viewer.setWcs(setup ? wcsOrigin(setup) : null);
+    }
+    if (s.output !== b.output || s.setupIndex !== b.setupIndex)
+      viewer.setPaths(s.output && s.output.setup === s.setupIndex ? s.output.paths : null);
+    if (s.selection !== b.selection || s.output !== b.output || s.setupIndex !== b.setupIndex)
+      viewer.highlightOps(s.selection.kind === "ops" ? s.selection.ids : null);
+    if (s.activeMove !== b.activeMove || s.output !== b.output) {
+      const m = s.activeMove?.ref;
+      viewer.highlightMove(m && m.first !== null && m.last !== null ? [m.first, m.last] : null);
+    }
+    if (s.outlinesHidden !== b.outlinesHidden) viewer.setOutlinesVisible(!s.outlinesHidden);
+    const picks = currentPicks(s);
+    if (picks !== currentPicks(b)) viewer.setSelection(picks);
+    if (projectChanged || s.picked !== b.picked || s.geometryEdit !== b.geometryEdit || s.importWarnings !== b.importWarnings)
+      render();
+    if (s.path !== b.path || s.dirty !== b.dirty)
+      backend.setTitle(`${s.path ? baseName(s.path) : "Untitled"}${s.dirty ? " *" : ""} — StonePath`);
+  });
+}
+
 /** Called once by the shell after it has rendered the host elements. */
 export async function startLegacy() {
-  backend = await createBackend();
+  backend = await getBackend();
   viewer = new Viewer($("viewer"));
-  useShell.getState().setPost(() => void exportNc());
+  Object.assign(legacy, {
+    importDxf: () => void importDxf(),
+    openLibrary: () => void openLibrary(),
+    toLibrary: (id: number) =>
+      void openLibrary().then(() => {
+        S.toLibrary = id;
+        render();
+        document.getElementById("sec-tools")?.scrollIntoView({ block: "nearest" });
+      }),
+    startSim: () => void startSim(),
+    view: (k: "top" | "iso") => viewer.view(k),
+    frameMove: (m: { ref: { first: number | null; last: number | null } }) => {
+      if (m.ref.first !== null && m.ref.last !== null) viewer.frameVerts(m.ref.first, m.ref.last);
+    },
+  });
   // Colours come from the theme's CSS variables: redraw when it changes.
   useShell.subscribe((now, before) => {
     if (now.theme !== before.theme) viewer.applyTheme();
   });
   viewer.onPick = (id, additive) => {
     // Picking adds/removes by default while editing an op's geometry.
-    toggleSelect(id, additive || S.editingOp !== null);
+    toggleSelect(id, additive || Q().geometryEdit !== null);
   };
+  follow();
   renderToolbar();
   render();
+  const s = P().setups[Q().setupIndex];
+  viewer.setStock(s?.stock ?? null);
+  viewer.setWcs(s ? wcsOrigin(s) : null);
+  await refreshGeometry();
   viewer.view("top");
   window.addEventListener("beforeunload", (e) => {
-    if (S.dirty) e.preventDefault();
+    if (Q().dirty) e.preventDefault();
   });
   document.body.dataset.backend = backend.kind;
   // Dev builds only: handle for inspecting state from the dev tools.
-  if (import.meta.env.DEV) Object.assign(window, { __stonepath: { S, viewer } });
+  if (import.meta.env.DEV) Object.assign(window, { __stonepath: { S, viewer, store: useProject } });
 }
 
 /** Show an error from starting up where the user sees messages. */

@@ -222,7 +222,7 @@ Warnings shown in UI; errors prevent G-code export.
 Full plan: `docs/STONEPATH_M2_PLAN.md`. It replaces the M2 viewer app above; the core and the M3–M7 features carry over. One step at a time, in order.
 - [x] Step 0 — Inputs and decisions (2026-11-29): design system in `app/src/theme/stonesender/`, decisions D44–D47.
 - [x] Step 1 — Theme and app shell (2026-11-29): React shell in the StoneSender theme, hosting the M2–M7 panels until steps 2–3 (decision D48).
-- [ ] Step 2 — Feature tree, inspector and project state
+- [x] Step 2 — Feature tree, inspector and project state (2026-11-29): Zustand project store with undo, derived op status, feature tree, inspector, background generation with cancel, project files (decisions D49–D52). Playwright frame-time test written, not yet run (needs the package installed).
 - [ ] Step 3 — 3D model import and viewport
 - [ ] Step 4 — 2.5D machining geometry from 3D models
 

@@ -44,6 +44,16 @@ pub fn parse_project(text: &str) -> Result<Project, String> {
     stonepath_core::project_from_json(text).map_err(|e| e.to_string())
 }
 
+/// Read a project file by path (recent files). Only `.json` files.
+pub fn open_project_path(path: &str) -> Result<Project, String> {
+    let p = std::path::Path::new(path);
+    if p.extension().and_then(|e| e.to_str()) != Some("json") {
+        return Err(format!("{path}: not a StonePath project (.json)"));
+    }
+    let text = std::fs::read_to_string(p).map_err(|e| format!("{path}: {e}"))?;
+    parse_project(&text)
+}
+
 pub fn project_json(p: &Project) -> String {
     stonepath_core::project_to_json(p)
 }
@@ -328,6 +338,14 @@ struct TextArgs {
     text: String,
 }
 #[derive(Deserialize)]
+struct JobArgs {
+    id: u64,
+}
+#[derive(Deserialize)]
+struct PathArgs {
+    path: String,
+}
+#[derive(Deserialize)]
 struct NamedTextArgs {
     text: String,
     #[serde(default)]
@@ -352,6 +370,19 @@ struct GenerateArgs {
     setup: usize,
 }
 
+/// Commands whose answer is raw bytes rather than JSON (the dev bridge sends
+/// them as `application/octet-stream`).
+pub fn dispatch_binary(cmd: &str, args: &serde_json::Value) -> Option<Result<Vec<u8>, String>> {
+    match cmd {
+        "generate_paths" => Some(
+            serde_json::from_value::<JobArgs>(args.clone())
+                .map_err(|e| format!("bad arguments: {e}"))
+                .and_then(|a| crate::jobs::paths(a.id)),
+        ),
+        _ => None,
+    }
+}
+
 /// Name-based entry point for the dev bridge. Command names and argument
 /// shapes match the Tauri commands (see `lib.rs`).
 pub fn dispatch(cmd: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -368,6 +399,7 @@ pub fn dispatch(cmd: &str, args: serde_json::Value) -> Result<serde_json::Value,
         }
         "outlines" => ser(outlines(&de::<ProfilesArgs>(args)?.profiles)),
         "parse_project" => ser(parse_project(&de::<TextArgs>(args)?.text)?),
+        "open_project_path" => ser(open_project_path(&de::<PathArgs>(args)?.path)?),
         "project_json" => ser(project_json(&de::<ProjectArgs>(args)?.project)),
         "generate" => {
             let a: GenerateArgs = de(args)?;
@@ -381,6 +413,9 @@ pub fn dispatch(cmd: &str, args: serde_json::Value) -> Result<serde_json::Value,
         "parse_library" => ser(parse_library(Some(&de::<TextArgs>(args)?.text))?),
         "library_json" => ser(library_json(&de::<LibraryArgs>(args)?.library)?),
         "stonesender_profiles" => ser(stonesender_profiles()),
+        "generate_start" => ser(crate::jobs::start(de(args)?)?),
+        "generate_status" => ser(crate::jobs::status(de::<JobArgs>(args)?.id)?),
+        "generate_cancel" => ser(crate::jobs::cancel(de::<JobArgs>(args)?.id)?),
         "parse_sender_profile" => {
             let a: NamedTextArgs = de(args)?;
             ser(parse_sender_profile(&a.text, &a.name))

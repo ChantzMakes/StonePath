@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { Button, Field, Lockup, Seg, StatusBadge, Tabs } from "../ui/components";
 import { gcodeLines } from "../ui/GcodeView";
 import { CHROME, LAYOUT_DEFAULT, LIMITS, clampLayout, parseLayout, parseTheme } from "./prefs";
-import { postBlocked } from "./store";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 const APP = join(SRC, "..");
@@ -41,10 +40,12 @@ describe("theme rules", () => {
   });
 
   it("puts click handlers only on real buttons and inputs", () => {
+    // Exception: items of an ARIA tree or listbox (role treeitem / option),
+    // which their container moves focus between with the arrow keys.
     const hits: string[] = [];
     for (const f of files(SRC).filter((f) => f.endsWith(".tsx")))
       for (const m of readFileSync(f, "utf8").matchAll(/<(div|span|li|ul|section|header|main|p|a)\b[^>]*\bonClick=/g))
-        hits.push(`${relative(APP, f)}: <${m[1]} onClick>`);
+        if (!/\brole="(treeitem|option)"/.test(m[0])) hits.push(`${relative(APP, f)}: <${m[1]} onClick>`);
     expect(hits).toEqual([]);
   });
 });
@@ -149,15 +150,5 @@ describe("preferences", () => {
     expect(win.h - CHROME.h - l.dock).toBeGreaterThanOrEqual(LIMITS.centre.minH);
     // The defaults fit as they are.
     expect(clampLayout(LAYOUT_DEFAULT, win)).toEqual(LAYOUT_DEFAULT);
-  });
-});
-
-describe("Post", () => {
-  const out = { gcode: "G21\n", issues: [], stale: false, generated: true };
-  it("says why it can't run", () => {
-    expect(postBlocked({ ...out, generated: false, gcode: null })).toMatch(/Generate/);
-    expect(postBlocked({ ...out, stale: true })).toMatch(/generate again/);
-    expect(postBlocked({ ...out, gcode: null })).toMatch(/errors/);
-    expect(postBlocked(out)).toBeNull();
   });
 });

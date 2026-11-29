@@ -6,6 +6,7 @@ fn tp(tool_id: u32, moves: Vec<Move>) -> Toolpath {
     Toolpath {
         tool_id,
         rpm: 1000.0,
+        op_id: 0,
         op_name: format!("op{tool_id}"),
         heights: ResolvedHeights {
             clearance: 10.0,

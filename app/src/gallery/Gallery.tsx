@@ -2,25 +2,19 @@
 // by side. Not part of production builds (main.tsx loads it only when
 // import.meta.env.DEV). Add a section here for every new component.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import "./gallery.css";
 import { Splitter } from "../shell/Shell";
 import { AppBar, Button, Field, Label, Lockup, Panel, Seg, Spacer, StatusBadge, Tabs } from "../ui/components";
+import { DialogHost } from "../ui/Dialog";
 import { GcodeView } from "../ui/GcodeView";
+import { MenuHost } from "../ui/Menu";
+import { loadDemo, ProjectSections } from "./ProjectSections";
+import { Section } from "./Section";
 
 const SAMPLE_GCODE = Array.from({ length: 2000 }, (_, i) =>
   i === 0 ? "G21 G90 G94 G17" : i % 7 === 0 ? "G0 Z5.000" : `G1 X${(i * 0.35).toFixed(3)} Y${(-i * 0.12).toFixed(3)} F1200`,
 ).join("\n");
-
-function Section({ title, readme, children }: { title: string; readme: string; children: ReactNode }) {
-  return (
-    <section className="gl-section">
-      <h2 className="gl-title">{title}</h2>
-      <p className="sp-note">{readme}</p>
-      <div className="gl-demo">{children}</div>
-    </section>
-  );
-}
 
 function Components({ theme }: { theme: "dark" | "light" }) {
   const [seg, setSeg] = useState<"model" | "setup" | "simulate">("setup");
@@ -193,15 +187,20 @@ function Components({ theme }: { theme: "dark" | "light" }) {
           <GcodeView text={SAMPLE_GCODE} activeLine={12} doneBefore={12} label={`Sample G-code (${theme})`} />
         </div>
       </Section>
+
+      <ProjectSections theme={theme} />
     </div>
   );
 }
 
 export function Gallery() {
+  useEffect(loadDemo, []);
   return (
     <div className="gl-page">
       <Components theme="dark" />
       <Components theme="light" />
+      <DialogHost />
+      <MenuHost />
     </div>
   );
 }

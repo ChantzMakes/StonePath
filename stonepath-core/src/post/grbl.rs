@@ -12,6 +12,7 @@
 //!   change (re-probing Z) and never sends M6 to the controller.
 //! - Optional `G4` pause after each spindle start (`spin_up_secs`).
 
+use super::LineMoves;
 use super::{Post, PostError, clean_text, fmt_fixed, fmt_trim, sanitize_comment};
 use crate::cam::wcs_origin;
 use crate::geom::P3;
@@ -37,6 +38,9 @@ struct Emitter {
     y: Option<String>,
     z: Option<String>,
     pos: Option<P3>,
+    /// The move being written, and the move of every line so far.
+    at: Option<(u32, u32)>,
+    map: LineMoves,
 }
 
 impl Emitter {
@@ -47,6 +51,7 @@ impl Emitter {
         }
         self.out.push_str(s);
         self.out.push('\n');
+        self.map.push(self.at);
     }
 
     /// One StoneSender header record: `;stonesender {"v":1,…}`. Semicolon
@@ -58,12 +63,14 @@ impl Emitter {
         self.out.push_str(";stonesender ");
         self.out.push_str(&rec.to_string());
         self.out.push('\n');
+        self.map.push(None);
     }
 
     fn comment(&mut self, s: &str) {
         self.out.push('(');
         self.out.push_str(&sanitize_comment(s, COMMENT_MAX));
         self.out.push_str(")\n");
+        self.map.push(None);
     }
 
     fn num(&self, v: f64) -> String {
@@ -229,7 +236,12 @@ fn wcs_desc(w: WcsOrigin) -> &'static str {
 }
 
 impl Post for Grbl {
-    fn emit(&self, setup: &Setup, paths: &[Toolpath], tools: &[Tool]) -> Result<String, PostError> {
+    fn emit_mapped(
+        &self,
+        setup: &Setup,
+        paths: &[Toolpath],
+        tools: &[Tool],
+    ) -> Result<(String, LineMoves), PostError> {
         let cfg = &setup.post;
         let dec = cfg.decimals as usize;
         let mut e = Emitter {
@@ -242,6 +254,8 @@ impl Post for Grbl {
             y: None,
             z: None,
             pos: None,
+            at: None,
+            map: Vec::new(),
         };
         let tool_of = |id: u32| {
             tools
@@ -358,7 +372,8 @@ impl Post for Grbl {
                 }
                 spindle = Some(s);
             }
-            for m in &tp.moves {
+            for (j, m) in tp.moves.iter().enumerate() {
+                e.at = Some((i as u32, j as u32));
                 match (m.kind.is_rapid(), m.seg) {
                     (true, seg) => e.rapid(seg.end()),
                     (false, Seg::Line { to }) => e.linear(to, feed_of(m.feed)?),
@@ -371,10 +386,11 @@ impl Post for Grbl {
                     }
                 }
             }
+            e.at = None;
         }
         e.line("M5");
         e.line("M30");
-        Ok(e.out)
+        Ok((e.out, e.map))
     }
 }
 

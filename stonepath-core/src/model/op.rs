@@ -126,6 +126,11 @@ impl Default for Linking {
 /// Fields every operation has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OpCommon {
+    /// Stable id within the project, for status, selection and references
+    /// from the app (M2 redesign, decision D49). Older files have none:
+    /// [`crate::project_from_json`] numbers them. 0 = not yet assigned.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub id: u32,
     pub name: String,
     pub tool_id: u32,
     #[serde(default = "yes")]
@@ -140,6 +145,10 @@ pub struct OpCommon {
 
 fn yes() -> bool {
     true
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
 }
 
 // ------------------------------------------------------------ operations ----
@@ -172,6 +181,21 @@ impl Operation {
             Operation::Engrave(o) => &o.common,
             Operation::Chamfer2D(o) => &o.common,
             Operation::Adaptive2D(o) => &o.common,
+        }
+    }
+
+    pub fn common_mut(&mut self) -> &mut OpCommon {
+        match self {
+            Operation::Face(o) => &mut o.common,
+            Operation::Contour2D(o) => &mut o.common,
+            Operation::Pocket2D(o) => &mut o.common,
+            Operation::Drill(o) => &mut o.common,
+            Operation::Bore(o) => &mut o.common,
+            Operation::Slot(o) => &mut o.common,
+            Operation::Trace(o) => &mut o.common,
+            Operation::Engrave(o) => &mut o.common,
+            Operation::Chamfer2D(o) => &mut o.common,
+            Operation::Adaptive2D(o) => &mut o.common,
         }
     }
 }

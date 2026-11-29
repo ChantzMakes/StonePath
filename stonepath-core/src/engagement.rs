@@ -218,6 +218,7 @@ mod tests {
         Toolpath {
             tool_id: 1,
             rpm: 1000.0,
+            op_id: 0,
             op_name: "t".into(),
             heights: ResolvedHeights {
                 clearance: 10.0,

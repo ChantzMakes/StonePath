@@ -15,6 +15,7 @@ fn roundtrip(p: &Project) -> Project {
 
 fn common(name: &str) -> OpCommon {
     OpCommon {
+        id: 0,
         name: name.into(),
         tool_id: 1,
         enabled: true,
@@ -197,8 +198,49 @@ fn empty_project_round_trips() {
 
 #[test]
 fn full_project_round_trips() {
-    let p = roundtrip(&full_project());
+    let mut full = full_project();
+    full.assign_op_ids();
+    let p = roundtrip(&full);
     assert_eq!(p.setups[0].operations.len(), 10);
+}
+
+#[test]
+fn operations_get_unique_ids_on_load() {
+    // Files from before operation ids (M1–M7) have none: numbered in order.
+    let mut old = full_project();
+    let json = project_to_json(&old);
+    assert!(!json.contains("\"id\": 0"), "id 0 is not written");
+    let p = project_from_json(&json).unwrap();
+    let ids: Vec<u32> = p.setups[0]
+        .operations
+        .iter()
+        .map(|o| o.common().id)
+        .collect();
+    assert_eq!(ids, (1..=10).collect::<Vec<_>>());
+    // Ids already set are kept; repeats and gaps get the next free numbers.
+    let ops = &mut old.setups[0].operations;
+    ops[0].common_mut().id = 7;
+    ops[1].common_mut().id = 7;
+    ops[2].common_mut().id = 40;
+    old.assign_op_ids();
+    let ids: Vec<u32> = old.setups[0]
+        .operations
+        .iter()
+        .map(|o| o.common().id)
+        .collect();
+    assert_eq!(&ids[..4], &[7, 41, 40, 42]);
+    let mut sorted = ids.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), ids.len());
+    assert_eq!(
+        old.find_op(40).map(|(s, o)| (s, o.common().name.clone())),
+        Some((0, ids_name(&old, 2)))
+    );
+}
+
+fn ids_name(p: &Project, i: usize) -> String {
+    p.setups[0].operations[i].common().name.clone()
 }
 
 #[test]

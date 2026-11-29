@@ -5,7 +5,7 @@
 // downloads.
 
 import type { ToolLibrary } from "./library";
-import type { GenerateResponse, ImportResult, Machine, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
+import type { Estimate, GenerateResponse, ImportResult, Issue, Machine, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
 
 export interface Imported {
   name: string;
@@ -40,15 +40,49 @@ export interface SenderProfiles {
   profiles: SenderProfile[];
 }
 
+/** One operation after a generate job. */
+export interface OpReport {
+  op_id: number;
+  status: "ok" | "warning" | "error";
+  /** Reused from an earlier job: its inputs had not changed. */
+  cached: boolean;
+}
+export interface JobReport {
+  ops: OpReport[];
+  issues: Issue[];
+  gcode: string | null;
+  estimate: Estimate;
+}
+export interface JobStatus {
+  id: number;
+  state: "running" | "done" | "cancelled" | "failed";
+  done: number;
+  total: number;
+  /** The operation being generated. */
+  current: number | null;
+  error: string | null;
+  report: JobReport | null;
+}
+
 export interface Backend {
   readonly kind: "tauri" | "browser";
   importDxf(assumeInch: boolean): Promise<Imported | null>;
   openProject(): Promise<Opened | null>;
+  /** Open a known file (recent files). Desktop app and dev bridge only. */
+  openProjectPath(path: string): Promise<Project>;
   /** `path` null = ask where to save. Returns the path written, or null if cancelled. */
   saveProject(project: Project, path: string | null): Promise<string | null>;
   exportNc(gcode: string, defaultName: string): Promise<string | null>;
   outlines(profiles: Profile[]): Promise<Outline[]>;
   generate(project: Project, setup: number): Promise<GenerateResponse>;
+  /** Start generating a setup off the UI thread; returns the job id.
+   *  `force` = operation ids to regenerate even if cached. */
+  generateStart(project: Project, setup: number, force?: number[]): Promise<number>;
+  generateStatus(id: number): Promise<JobStatus>;
+  /** Stops before the next operation. */
+  generateCancel(id: number): Promise<void>;
+  /** A finished job's toolpaths (see project/paths.ts). */
+  generatePaths(id: number): Promise<ArrayBuffer>;
   simStart(project: Project, setup: number): Promise<SimInfo>;
   simSeek(t: number): Promise<SimFrame>;
   loadLibrary(): Promise<LoadedLibrary>;
@@ -75,10 +109,15 @@ async function tauriBackend(): Promise<Backend> {
     kind: "tauri",
     importDxf: (assumeInch) => invoke("open_dxf", { assumeInch }),
     openProject: () => invoke("open_project"),
+    openProjectPath: (path) => invoke("open_project_path", { path }),
     saveProject: (project, path) => invoke("save_project", { project, path }),
     exportNc: (gcode, defaultName) => invoke("export_nc", { gcode, defaultName }),
     outlines: (profiles) => invoke("outlines", { profiles }),
     generate: (project, setup) => invoke("generate", { project, setup }),
+    generateStart: (project, setup, force) => invoke("generate_start", { project, setup, opIds: force ?? null }),
+    generateStatus: (id) => invoke("generate_status", { id }),
+    generateCancel: (id) => invoke("generate_cancel", { id }),
+    generatePaths: (id) => invoke<ArrayBuffer>("generate_paths", { id }),
     simStart: (project, setup) => invoke("sim_start", { project, setup }),
     simSeek: (t) => invoke("sim_seek", { t }),
     loadLibrary: () => invoke("load_library"),
@@ -105,6 +144,19 @@ async function call<T>(cmd: string, args: unknown): Promise<T> {
   }
   if (!r.ok) throw (body as { error?: string }).error ?? `HTTP ${r.status}`;
   return body as T;
+}
+
+async function callBinary(cmd: string, args: unknown): Promise<ArrayBuffer> {
+  const r = await fetch(`/api/${cmd}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  if (!r.ok) {
+    const body = (await r.json().catch(() => ({}))) as { error?: string };
+    throw body.error ?? `HTTP ${r.status}`;
+  }
+  return r.arrayBuffer();
 }
 
 /** Wait for the user to pick a file in the page's hidden file input. */
@@ -154,6 +206,7 @@ function browserBackend(): Backend {
       if (!f) return null;
       return { path: f.name, project: await call<Project>("parse_project", { text: await f.text() }) };
     },
+    openProjectPath: (path) => call("open_project_path", { path }),
     async saveProject(project, path) {
       const name = path ?? "part.stonepath.json";
       download(name, await call<string>("project_json", { project }));
@@ -165,6 +218,10 @@ function browserBackend(): Backend {
     },
     outlines: (profiles) => call("outlines", { profiles }),
     generate: (project, setup) => call("generate", { project, setup }),
+    generateStart: (project, setup, force) => call("generate_start", { project, setup, op_ids: force ?? null }),
+    generateStatus: (id) => call("generate_status", { id }),
+    generateCancel: (id) => call("generate_cancel", { id }),
+    generatePaths: (id) => callBinary("generate_paths", { id }),
     simStart: (project, setup) => call("sim_start", { project, setup }),
     simSeek: (t) => call("sim_seek", { t }),
     loadLibrary: () => call("load_library", {}),
@@ -191,4 +248,11 @@ function browserBackend(): Backend {
 
 export async function createBackend(): Promise<Backend> {
   return isTauri() ? tauriBackend() : browserBackend();
+}
+
+let instance: Promise<Backend> | null = null;
+
+/** The one backend of this window (created on first use). */
+export function backend(): Promise<Backend> {
+  return (instance ??= createBackend());
 }

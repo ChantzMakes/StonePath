@@ -1,14 +1,26 @@
-// The main window (M2 redesign plan §1): app bar; left panel, viewport and
-// inspector side by side; collapsible bottom dock. The left and right panels
-// and the dock resize, and their sizes are saved.
+// The main window (M2 redesign plan §1–2): app bar; feature tree, viewport
+// and inspector side by side; collapsible bottom dock. The side panels and
+// the dock resize, and their sizes are saved.
 //
-// Until steps 2–3, the panels host the M2–M7 UI (legacy.ts), which fills the
-// #sec-* sections and the viewport elements rendered here once.
+// The project lives in the project store (project/store.ts). The viewport
+// and the geometry, machine and tool-library panels are still the M2–M7 UI
+// (legacy.ts), which fills the host elements rendered here once.
 
 import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { AppBar, Button, Lockup, Panel, Seg, Spacer, StatusBadge, Tabs } from "../ui/components";
+import { DialogHost } from "../ui/Dialog";
 import { GcodeView } from "../ui/GcodeView";
-import { postBlocked, useShell, type Mode } from "./store";
+import { MenuHost, openMenuAt, type MenuEntry } from "../ui/Menu";
+import { estimateSummary } from "../library";
+import { redo, undo } from "../project/actions";
+import { legacy } from "../project/bridge";
+import { FeatureTree } from "../project/FeatureTree";
+import { newFile, open, openRecent, recentFiles, recentSupported, save } from "../project/files";
+import { cancelGenerate, generate, post } from "../project/generate";
+import { Inspector } from "../project/Inspector";
+import { findMove, moveOfLine } from "../project/paths";
+import { freshOutput, postBlocked, projectName, useProject } from "../project/store";
+import { useShell, type Mode } from "./store";
 
 const MODES: { value: Mode; label: string; title: string }[] = [
   { value: "model", label: "Model", title: "Import geometry" },
@@ -31,6 +43,10 @@ export function Shell({ onReady }: { onReady: () => void }) {
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, []);
+  useEffect(() => {
+    window.addEventListener("keydown", globalKeys);
+    return () => window.removeEventListener("keydown", globalKeys);
+  }, []);
 
   const style = {
     "--sp-left": `${layout.left}px`,
@@ -42,7 +58,8 @@ export function Shell({ onReady }: { onReady: () => void }) {
       <TopBar />
       <div className="sp-main">
         <div className="sp-side">
-          <Panel aria-label="Project" className="sp-legacy">
+          <Panel aria-label="Project" className="sp-legacy sp-left">
+            <TreePanel />
             <LeftHosts />
           </Panel>
         </div>
@@ -63,9 +80,8 @@ export function Shell({ onReady }: { onReady: () => void }) {
           onChange={(right) => useShell.getState().setLayout({ right })}
         />
         <div className="sp-side">
-          <Panel title="Inspector" aria-label="Inspector" className="sp-legacy">
-            <p className="sp-note">Properties of the selected item will show here.</p>
-            <RightHosts />
+          <Panel title="Inspector" aria-label="Inspector">
+            <Inspector />
           </Panel>
         </div>
       </div>
@@ -83,22 +99,82 @@ export function Shell({ onReady }: { onReady: () => void }) {
       <div className="sp-dock-row">
         <Dock />
       </div>
+      <DialogHost />
+      <MenuHost />
     </div>
   );
 }
 
+/** Window-wide shortcuts. Text fields keep their own undo. */
+function globalKeys(e: globalThis.KeyboardEvent) {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod || e.altKey) return;
+  const t = e.target;
+  const typing = t instanceof Element && !!t.closest("input, textarea, select, [contenteditable]");
+  const k = e.key.toLowerCase();
+  if (k === "z" && !typing) e.shiftKey ? redo() : undo();
+  else if (k === "y" && !typing) redo();
+  else if (k === "s") void save(e.shiftKey);
+  else if (k === "o") void open();
+  else if (k === "n") void newFile();
+  else if (k === "g") void generate();
+  else return;
+  e.preventDefault();
+}
+
+function TreePanel() {
+  const path = useProject((s) => s.path);
+  return <FeatureTree name={projectName(path)} />;
+}
+
 function TopBar() {
-  const { projectName, dirty, mode, setMode, theme, setTheme, output, post } = useShell();
-  const blocked = post ? postBlocked(output) : "Starting…";
+  const { mode, setMode, theme, setTheme } = useShell();
+  const path = useProject((s) => s.path);
+  const dirty = useProject((s) => s.dirty);
+  const undoTop = useProject((s) => s.undoStack.at(-1)?.label ?? null);
+  const redoTop = useProject((s) => s.redoStack.at(-1)?.label ?? null);
+  const blocked = useProject((s) => postBlocked(s));
+  const name = projectName(path);
+  // Window title, as the desktop app shows it.
+  useEffect(() => {
+    document.title = `${name}${dirty ? " *" : ""} — StonePath`;
+  }, [name, dirty]);
+  const fileMenu = async (el: HTMLElement) => {
+    const recent = (await recentSupported()) ? recentFiles() : [];
+    const items: MenuEntry[] = [
+      { label: "New", shortcut: "Ctrl+N", onSelect: () => void newFile() },
+      { label: "Open…", shortcut: "Ctrl+O", onSelect: () => void open() },
+      {
+        label: "Open recent",
+        disabled: !recent.length,
+        title: recent.length ? undefined : "No recent files (the desktop app remembers them)",
+        submenu: recent.map((p) => ({ label: projectName(p), title: p, onSelect: () => void openRecent(p) })),
+      },
+      "separator",
+      { label: "Save", shortcut: "Ctrl+S", onSelect: () => void save(false) },
+      { label: "Save as…", shortcut: "Ctrl+Shift+S", onSelect: () => void save(true) },
+    ];
+    openMenuAt(el, items, "File");
+  };
   return (
     <AppBar>
       <Lockup />
-      <span className="sp-appbar-name" data-dirty={dirty} title={dirty ? `${projectName} (unsaved changes)` : projectName}>
-        {projectName}
+      <Button className="ss-btn-quiet" aria-haspopup="menu" onClick={(e) => void fileMenu(e.currentTarget)}>
+        File
+      </Button>
+      <span className="sp-appbar-name" data-dirty={dirty} title={dirty ? `${name} (unsaved changes)` : name}>
+        {name}
         {dirty && <span className="sp-visually-hidden"> (unsaved changes)</span>}
       </span>
+      <Button className="ss-btn-quiet" onClick={undo} disabled={!undoTop} title={undoTop ? `Undo ${undoTop} (Ctrl+Z)` : "Nothing to undo"}>
+        Undo
+      </Button>
+      <Button className="ss-btn-quiet" onClick={redo} disabled={!redoTop} title={redoTop ? `Redo ${redoTop} (Ctrl+Y)` : "Nothing to redo"}>
+        Redo
+      </Button>
       <Seg label="Workspace" options={MODES} value={mode} onChange={setMode} />
       <Spacer />
+      <GenerateControls />
       <Button
         className="ss-btn-quiet"
         onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -106,10 +182,53 @@ function TopBar() {
       >
         {theme === "dark" ? "Light theme" : "Dark theme"}
       </Button>
-      <Button primary onClick={() => post?.()} disabled={!!blocked} title={blocked ?? "Write the G-code for this setup"}>
+      <Button primary onClick={() => void post()} disabled={!!blocked} title={blocked ?? "Write the G-code for this setup"}>
         Post…
       </Button>
     </AppBar>
+  );
+}
+
+function GenerateControls() {
+  const job = useProject((s) => s.job);
+  const auto = useProject((s) => s.autoGenerate);
+  const setup = useProject((s) => s.project.setups[s.setupIndex]);
+  const fresh = useProject((s) => !!freshOutput(s));
+  const ops = setup?.operations.filter((o) => o.enabled).length ?? 0;
+  if (job) {
+    const cur = useProject.getState().project.setups[job.setup]?.operations.find((o) => o.id === job.current);
+    return (
+      <div className="sp-progress" role="status" aria-live="polite">
+        <span className="sp-spinner" aria-hidden="true" />
+        <span>
+          {job.cancelling ? "Cancelling…" : `Generating ${Math.min(job.done + 1, job.total)} of ${job.total}`}
+          {cur && !job.cancelling ? `: ${cur.name}` : ""}
+        </span>
+        <progress max={job.total} value={job.done} aria-label="Generation progress" />
+        <Button onClick={() => void cancelGenerate()} disabled={job.cancelling}>
+          Cancel
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <Button
+        className="ss-btn-quiet"
+        aria-pressed={auto}
+        onClick={() => useProject.getState().setAutoGenerate(!auto)}
+        title="Generate the shown setup by itself after each change"
+      >
+        Auto-generate: {auto ? "on" : "off"}
+      </Button>
+      <Button
+        onClick={() => void generate()}
+        disabled={!ops}
+        title={!setup ? "Create a setup first" : !ops ? "No operations to generate" : `Generate ${setup.name} (Ctrl+G)`}
+      >
+        {fresh ? "Generate" : "Generate…"}
+      </Button>
+    </>
   );
 }
 
@@ -118,18 +237,11 @@ function TopBar() {
 const LeftHosts = memo(function LeftHosts() {
   return (
     <>
-      <section id="sec-file" />
       <section id="sec-geometry" />
-      <section id="sec-setup" />
       <section id="sec-machine" />
       <section id="sec-tools" />
-      <section id="sec-ops" />
     </>
   );
-});
-
-const RightHosts = memo(function RightHosts() {
-  return <section id="sec-generate" />;
 });
 
 const ViewportHosts = memo(function ViewportHosts() {
@@ -138,7 +250,7 @@ const ViewportHosts = memo(function ViewportHosts() {
       <div id="viewer" />
       <div id="view-toolbar" />
       <div id="sim-bar" hidden />
-      <div id="view-hint">Drag: rotate · Right-drag: pan · Wheel: zoom · Click an outline to select it</div>
+      <div id="view-hint">Drag: rotate · Right-drag: pan · Wheel: zoom · Click an outline to pick it</div>
       <div id="toast" role="status" aria-live="polite" />
     </>
   );
@@ -149,9 +261,9 @@ const ViewportHosts = memo(function ViewportHosts() {
 type DockTab = "messages" | "gcode";
 
 function Dock() {
-  const { layout, setLayout, output } = useShell();
+  const { layout, setLayout } = useShell();
   const [tab, setTab] = useState<DockTab>("messages");
-  const n = output.issues.length;
+  const n = useProject((s) => s.output?.issues.length ?? 0);
   return (
     <section className={`ss-dock${layout.dockOpen ? "" : " is-collapsed"}`} aria-label="Bottom dock">
       <div className="ss-dock-head">
@@ -192,12 +304,31 @@ function Dock() {
   );
 }
 
+/** Select an operation and highlight (and frame) one of its moves. */
+function showMove(opId: number, move: number | null, line: number | null) {
+  const s = useProject.getState();
+  s.select({ kind: "ops", ids: [opId] });
+  const paths = s.output?.paths;
+  const ref = paths && move !== null ? findMove(paths, opId, move) : null;
+  if (ref) {
+    const m = { ref, line, frame: (s.activeMove?.frame ?? 0) + 1 };
+    s.setActiveMove(m);
+    legacy.frameMove(m);
+  }
+}
+
 function Messages() {
-  const o = useShell((s) => s.output);
-  if (!o.generated) return <p className="sp-note">No messages yet. Generate toolpaths to check the setup.</p>;
+  const o = useProject((s) => s.output);
+  const fresh = useProject((s) => !!freshOutput(s, s.output?.setup));
+  const setupName = useProject((s) => (s.output ? s.project.setups[s.output.setup]?.name : null));
+  if (!o) return <p className="sp-note">No messages yet. Generate toolpaths to check the setup.</p>;
   return (
     <>
-      {o.stale && <p className="sp-note">The project changed since these were generated. Generate again to update them.</p>}
+      <p className="sp-note">
+        {setupName}
+        {o.estimate ? ` — ${estimateSummary(o.estimate)}` : ""}
+      </p>
+      {!fresh && <p className="sp-note">The project changed since these were generated. Generate again to update them.</p>}
       {o.issues.length === 0 ? (
         <p className="sp-note">No problems found.</p>
       ) : (
@@ -205,8 +336,21 @@ function Messages() {
           {o.issues.map((m, i) => (
             <li key={i}>
               <StatusBadge status={m.severity === "Error" ? "alarm" : "hold"}>{m.severity}</StatusBadge>
-              <span className="sp-msg-op">{m.op}</span>
-              <span>{m.message}</span>
+              {m.op_id !== null ? (
+                <Button
+                  className="ss-btn-quiet sp-msg-op"
+                  onClick={() => showMove(m.op_id!, m.move_index, null)}
+                  title={m.move_index !== null ? `Select ${m.op} and show move ${m.move_index}` : `Select ${m.op}`}
+                >
+                  {m.op}
+                </Button>
+              ) : (
+                <span className="sp-msg-op">{m.op}</span>
+              )}
+              <span>
+                {m.move_index !== null ? `Move ${m.move_index}: ` : ""}
+                {m.message}
+              </span>
             </li>
           ))}
         </ul>
@@ -216,14 +360,29 @@ function Messages() {
 }
 
 function GcodeTab() {
-  const o = useShell((s) => s.output);
-  if (!o.gcode)
+  const o = useProject((s) => s.output);
+  const active = useProject((s) => s.activeMove?.line ?? null);
+  if (!o?.gcode)
     return (
       <p className="sp-note" style={{ padding: "var(--space-3)" }}>
-        {o.generated ? "No G-code: fix the errors in Messages, then generate again." : "Generate toolpaths to see the G-code."}
+        {o ? "No G-code: fix the errors in Messages, then generate again." : "Generate toolpaths to see the G-code."}
       </p>
     );
-  return <GcodeView text={o.gcode} label="Posted G-code" />;
+  return (
+    <GcodeView
+      text={o.gcode}
+      label="Posted G-code"
+      activeLine={active}
+      onSelectLine={(line) => {
+        const s = useProject.getState();
+        const ref = o.paths ? moveOfLine(o.paths, line) : null;
+        if (!ref) return s.setActiveMove(null);
+        s.select({ kind: "ops", ids: [ref.op_id] });
+        const m = { ref, line, frame: s.activeMove?.frame ?? 0 };
+        s.setActiveMove(m);
+      }}
+    />
+  );
 }
 
 // -------------------------------------------------------------- splitter ----

@@ -79,6 +79,8 @@ pub struct ResolvedHeights {
 pub struct Toolpath {
     pub tool_id: u32,
     pub rpm: f64,
+    /// The operation's id ([`crate::model::OpCommon::id`]).
+    pub op_id: u32,
     pub op_name: String,
     /// Kept with the path so the validator can enforce rapid rules.
     pub heights: ResolvedHeights,

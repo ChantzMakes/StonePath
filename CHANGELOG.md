@@ -1,5 +1,55 @@
 # Changelog
 
+## M2 redesign, step 2 — Feature tree, inspector and project state (2026-11-29)
+
+- **Project store** (`app/src/project/`, Zustand) is the single source of truth. Every
+  change is an undoable command: Undo/Redo in the app bar and Ctrl+Z / Ctrl+Y, with the
+  action named ("Undo Edit Pocket: Max stepdown"). Undoing back to the saved state clears
+  the `*`.
+- **Operation status**, as an icon, a word and a tooltip: Up to date, Needs regenerating,
+  Generating (spinner), Warning, Error, Suppressed (muted, struck through). It is derived
+  from what each operation reads: editing a stepdown marks only that operation, editing a
+  tool only the operations using it, and undo brings the old status back. Nothing
+  regenerates by itself unless **Auto-generate** is turned on.
+- **Feature tree:** Project → Models (show/hide) / Tools / Setups → numbered operations.
+  - Click selects (Shift/Ctrl for several); double-click or F2 renames.
+  - Context menu: New operation ▸, Generate, Duplicate, Suppress, Delete, Post this setup.
+  - Drag to reorder, or onto another setup to move.
+  - Full keyboard (ARIA tree). Delete asks first, naming the item.
+- **Inspector:**
+  - Setup: a WCS zero picker over a stock drawing, the stock, fit to drawing, and the post.
+  - Tool: shape and size, and feeds marked "Placeholder — set for your material".
+  - Operation: tabs Tool · Geometry · Heights · Passes · Linking, errors under each field,
+    and a side view of the heights.
+  - New setup, tool and operation open as forms. An operation is added only when its form
+    is complete, using the profiles picked in the view.
+- **Generation off the UI thread:** "Generating 2 of 5: Pocket" with a progress bar and
+  Cancel (stops before the next operation and changes nothing). Unchanged operations are
+  reused from a cache. Toolpaths arrive as one binary buffer of typed arrays.
+- **Links:** clicking an operation in Messages selects it and frames the move. Selecting a
+  G-code line (click or arrow keys) selects its operation and highlights the move in the
+  view. The selected operation's toolpaths are drawn in `brand` and the others dimmed.
+- **Files:** File menu with New, Open, Open recent (desktop), Save, Save as. Unsaved
+  changes ask Save / Don't save / Cancel; the name shows `*` while unsaved.
+- **Core:**
+  - operations have ids (D49);
+  - posts record which move each G-code line belongs to (`Post::emit_mapped`; G-code text
+    unchanged);
+  - preview runs say where each move is drawn.
+- **App:** background generation jobs with a cache and cancel (`jobs.rs`, D50). The
+  desktop app can open a recent file by path.
+- `/gallery` adds the status icons, live feature tree and inspector, menus, dialog,
+  SpecForm, WCS picker and heights diagram. `src/project/README.md` describes the layer.
+- Decisions D49–D52.
+- Tests:
+  - Rust: 143 core unit + 13 golden + others, all pass; app 12 (5 new), including every
+    golden file posted byte for byte through a background job.
+  - UI: 65 (16 new), including undo/redo of 20 mixed edits back to the exact original,
+    what marks what, and the M1 fixture rebuilt through the forms and commands giving the
+    fixture's model.
+  - A Playwright spec (frame times while generating 5 operations, cancel, the M1 golden
+    through the UI) is written in `app/e2e/` but not run yet: Playwright isn't installed.
+
 ## M2 redesign, step 1 — Theme and app shell (2026-11-29)
 
 - The app is now React 19 + TypeScript. New dependencies:

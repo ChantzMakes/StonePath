@@ -550,3 +550,69 @@ Other choices in this step:
   - entries (plunge, ramp) are `hold`, and leads `run`. The toggle legend names every kind,
     so colour is never the only cue;
   - simulated stock shades from `ink-muted` (untouched) to `brand` (deepest cut).
+
+## D49 — Operations have ids (M2 redesign, step 2)
+
+The tree, undo, status, the generation cache and the G-code ↔ move links all need to name
+an operation that may be reordered, moved to another setup or duplicated. So every
+operation has a numeric `id` (`OpCommon.id`):
+- It is assigned on load by `Project::assign_op_ids`: unique ids are kept; missing (0) and
+  repeated ones get the next free numbers, in setup and operation order.
+- Older files have no ids (`serde(default)`) and load unchanged; ids are saved from then
+  on, so they stay stable across sessions. An id of 0 means "not assigned" and is not
+  written. The format version is unchanged: an older StonePath ignores the field.
+- Issues carry `op_id`, so Messages can select the operation and frame the move.
+
+## D50 — Generation runs as a background job, polled (M2 redesign, step 2)
+
+`app/src-tauri/src/jobs.rs`:
+- `generate_start` runs a setup's enabled operations on a worker thread, one at a time,
+  and returns a job id at once. The UI polls `generate_status` every 60 ms for "n of m"
+  and the current operation. Polling, not Tauri events, so the browser dev bridge and the
+  desktop app share one code path; 60 ms is far below what a person notices.
+- **Cancel** (`generate_cancel`) is checked between operations: an operation, once
+  started, finishes (the slowest, an adaptive clear, takes a few seconds). A cancelled job
+  changes nothing: output and statuses stay as before.
+- **Cache:** each operation's result is kept under a hash of everything it reads: the
+  operation, its tool, the profiles it references, the units, and its setup's name, WCS,
+  stock and post. Rest machining also reads the earlier operations and every tool and
+  profile. Unchanged operations are reused, so editing one stepdown regenerates one
+  operation. The UI's status fingerprint (`project/status.ts`) uses the same inputs.
+- **Toolpaths** come back as one binary buffer from `generate_paths` (format v2, all
+  little-endian u32 unless noted): a header (runs, vertices, moves, lines); runs
+  `[op_id, kind, first_vertex, count]`; moves `[op_id, move_index, first_vertex,
+  last_vertex]`; one move row per G-code line (`u32::MAX` = none); then f32 xyz vertices.
+  The viewer draws straight from views into the buffer (no JSON, no copies). The line map
+  comes from `Post::emit_mapped`, which records the move each emitted line belongs to; the
+  G-code text is unchanged (all golden files post byte for byte through a job, tested).
+
+## D51 — Undo keeps snapshots; operation status is derived (M2 redesign, step 2)
+
+- **Undo:** every change is a command, a pure `Project → Project` function
+  (`project/commands.ts`), run through `store.exec(label, fn)`. The stack keeps the
+  before and after projects and the selection, up to 200 steps. Projects are tens of kB,
+  so snapshots are cheap and undo can't drift from redo, which inverse commands could.
+  Undoing back to the saved state clears the unsaved mark.
+- **Status:** nothing marks an operation by hand. After a job, each operation's record is
+  `{fingerprint of its inputs, result}`. An operation is Up to date while its current
+  fingerprint matches, Needs regenerating when it doesn't, and Warning/Error from the
+  result. Undo restores the old fingerprint, so the old status comes back for free.
+- **Auto-generate** is off by default (no silent regeneration). When on, it runs 600 ms
+  after the last edit, quietly, for the setup on screen.
+
+## D52 — New operations open as a form; old panels reached through a bridge (M2 redesign, step 2)
+
+- **New operation** opens the operation's full form in the inspector (`newop` selection),
+  like New tool and New setup. The operation is added, as one undoable command, only when
+  every field parses. Depths, stepovers and ramp sizes have no defaults to invent (plan
+  conventions), and a blank number would serialise as `null`, which the backend rejects
+  for the whole project. It uses the profiles picked in the view when Add is pressed.
+- **Legacy bridge:** DXF import, the machine and tool library sections, simulation and the
+  three.js viewer are still `legacy.ts` (D48). They now read and write the project only
+  through the store (`edit(label, fn)` wraps their changes as commands), and the shell
+  reaches them through `project/bridge.ts` (`importDxf`, `openLibrary`, `startSim`,
+  `frameMove`, …). Steps 3–4 replace them.
+- **Tree rows** are `<div role="treeitem">` with click handlers, in one flat ARIA tree with
+  a roving tab stop. The step 1 rule "click handlers only on real buttons and inputs" now
+  also allows `role="treeitem"` and `role="option"`: both are the ARIA patterns for these
+  widgets and are fully keyboard-operable.

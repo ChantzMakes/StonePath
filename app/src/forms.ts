@@ -93,7 +93,8 @@ export function toRaw(specs: FieldSpec[], values: object): RawValues {
   for (const s of specs) {
     const x = v[s.key];
     if (s.type === "checkbox") raw[s.key] = x === true;
-    else if (typeof x === "number") raw[s.key] = Number.isNaN(x) ? "" : String(x);
+    // Shown to 1e-6 so float noise (1.7100000000000002) doesn't appear.
+    else if (typeof x === "number") raw[s.key] = Number.isNaN(x) ? "" : String(Math.round(x * 1e6) / 1e6);
     else raw[s.key] = x === undefined || x === null ? "" : String(x);
   }
   return raw;

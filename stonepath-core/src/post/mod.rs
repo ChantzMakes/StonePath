@@ -15,9 +15,25 @@ pub enum PostError {
     Invalid(String),
 }
 
+/// For each output line, the move it came from: (index into the paths,
+/// index into that path's moves). None for headers, comments and tool
+/// changes.
+pub type LineMoves = Vec<Option<(u32, u32)>>;
+
 /// Paths passed to a post are already in the setup's WCS.
 pub trait Post {
-    fn emit(&self, setup: &Setup, paths: &[Toolpath], tools: &[Tool]) -> Result<String, PostError>;
+    /// The program, and which move each of its lines belongs to (so the app
+    /// can highlight the move for a selected line).
+    fn emit_mapped(
+        &self,
+        setup: &Setup,
+        paths: &[Toolpath],
+        tools: &[Tool],
+    ) -> Result<(String, LineMoves), PostError>;
+
+    fn emit(&self, setup: &Setup, paths: &[Toolpath], tools: &[Tool]) -> Result<String, PostError> {
+        self.emit_mapped(setup, paths, tools).map(|(g, _)| g)
+    }
 }
 
 pub fn post_for(kind: PostKind) -> Box<dyn Post> {

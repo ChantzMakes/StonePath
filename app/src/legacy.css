@@ -12,9 +12,9 @@
 .sp-legacy .note.warn { color: var(--hold); }
 
 /* Workspace modes show the sections that belong to them. */
-.sp-shell[data-mode="model"] :is(#sec-setup, #sec-machine, #sec-tools, #sec-ops, #sec-generate) { display: none; }
+.sp-shell[data-mode="model"] :is(#sec-machine, #sec-tools) { display: none; }
 .sp-shell[data-mode="setup"] #sec-geometry { display: none; }
-.sp-shell[data-mode="simulate"] :is(#sec-geometry, #sec-setup, #sec-machine, #sec-tools, #sec-ops) { display: none; }
+.sp-shell[data-mode="simulate"] :is(#sec-geometry, #sec-machine, #sec-tools) { display: none; }
 
 .sp-legacy select, .sp-legacy input[type="text"] {
   height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm);

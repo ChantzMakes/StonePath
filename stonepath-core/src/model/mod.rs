@@ -33,6 +33,40 @@ pub struct Project {
     pub machine: Option<Machine>,
 }
 
+impl Project {
+    /// Give every operation a unique, non-zero id. Ids already unique are
+    /// kept; missing (0) and repeated ones get the next free numbers, in
+    /// setup and operation order.
+    pub fn assign_op_ids(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        let mut next = self
+            .setups
+            .iter()
+            .flat_map(|s| &s.operations)
+            .map(|o| o.common().id)
+            .max()
+            .unwrap_or(0);
+        for op in self.setups.iter_mut().flat_map(|s| &mut s.operations) {
+            let c = op.common_mut();
+            if c.id == 0 || !seen.insert(c.id) {
+                next += 1;
+                c.id = next;
+                seen.insert(next);
+            }
+        }
+    }
+
+    /// The setup index and operation with this id.
+    pub fn find_op(&self, id: u32) -> Option<(usize, &Operation)> {
+        self.setups.iter().enumerate().find_map(|(i, s)| {
+            s.operations
+                .iter()
+                .find(|o| o.common().id == id)
+                .map(|o| (i, o))
+        })
+    }
+}
+
 impl Default for Project {
     fn default() -> Self {
         Self {

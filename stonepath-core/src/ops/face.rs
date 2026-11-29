@@ -65,6 +65,7 @@ pub fn face(ctx: &OpCtx, op: &FaceOp, warnings: &mut Vec<String>) -> Result<Tool
     Ok(Toolpath {
         tool_id: tool.id,
         rpm: tool.feeds.rpm,
+        op_id: c.id,
         op_name: c.name.clone(),
         heights: h,
         moves: linker.finish(),

@@ -4,6 +4,7 @@
 //! the web page never gets general filesystem access.
 
 pub mod api;
+pub mod jobs;
 
 use serde::Serialize;
 use std::path::PathBuf;
@@ -71,6 +72,12 @@ async fn open_project(app: AppHandle) -> Result<Option<Opened>, String> {
         path: path.display().to_string(),
         project: api::parse_project(&text)?,
     }))
+}
+
+/// Open a project from a known path (the recent files list).
+#[tauri::command]
+fn open_project_path(path: String) -> Result<Project, String> {
+    api::open_project_path(&path)
 }
 
 /// Save to `path`, or ask for one when `path` is `None` ("Save as").
@@ -234,6 +241,31 @@ async fn import_sender_profile(app: AppHandle) -> Result<Option<api::SenderProfi
     Ok(Some(api::parse_sender_profile(&text, &file_name(&path))))
 }
 
+#[tauri::command]
+fn generate_start(project: Project, setup: usize, op_ids: Option<Vec<u32>>) -> Result<u64, String> {
+    jobs::start(jobs::StartArgs {
+        project,
+        setup,
+        op_ids,
+    })
+}
+
+#[tauri::command]
+fn generate_status(id: u64) -> Result<jobs::JobStatus, String> {
+    jobs::status(id)
+}
+
+#[tauri::command]
+fn generate_cancel(id: u64) -> Result<(), String> {
+    jobs::cancel(id)
+}
+
+/// Raw bytes (an ArrayBuffer in the page), not JSON.
+#[tauri::command]
+fn generate_paths(id: u64) -> Result<tauri::ipc::Response, String> {
+    jobs::paths(id).map(tauri::ipc::Response::new)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -251,7 +283,12 @@ pub fn run() {
             import_library,
             export_library,
             stonesender_profiles,
-            import_sender_profile
+            import_sender_profile,
+            generate_start,
+            generate_status,
+            generate_cancel,
+            generate_paths,
+            open_project_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running StonePath");

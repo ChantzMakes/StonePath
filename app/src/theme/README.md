@@ -16,8 +16,16 @@ The project browser, following the ARIA `tree` pattern: rows are `role="treeitem
 - Rows are `control-h` tall and indented by `--depth` × `space-4`.
 - The selected row has `aria-selected="true"`: a `brand-soft` fill and a 3px `brand` bar on the
   left, the same as the active G-code line.
-- A status uses a StatusBadge (dot and word). A suppressed row (`is-suppressed`) has its name
-  in `ink-muted` with a strikethrough, plus the word "Suppressed".
+- A row holds a twisty, the name and a meta (`ss-tree-meta`, mono, `ink-muted`). The name
+  keeps its width; the meta takes what is left and ends in an ellipsis.
+- An operation's status is an icon (`sp-status-icon`): ✓ Up to date (`run`), ↻ Needs
+  regenerating and ! Warning (`hold`), × Error (`alarm`), ⊘ Suppressed (`brand`), and a
+  spinner (`sp-spinner`) while generating. The word is in the icon's tooltip and read out;
+  the inspector repeats it as a StatusBadge. A suppressed row (`is-suppressed`) has its
+  name in `ink-muted` with a strikethrough.
+- Renaming (double-click or F2) puts a `ss-input` in the row. While dragging operations, a
+  2px `brand` line shows where they land (`is-drop-before` / `is-drop-after`); a setup
+  they would move into gets a dashed `brand` outline (`is-drop-into`).
 
 ## Input and field (`ss-input`, `ss-field`)
 
@@ -42,6 +50,32 @@ Context menus: `role="menu"` on `surface-raised` with a `line-strong` border.
 - Items are `control-h` tall.
 - `role="separator"` rules are drawn in `line`.
 - Shortcuts are shown in `ss-menu-key`.
+- Floating menus (`sp-menu-float`, from `openMenu` in `src/ui/Menu.tsx`) open at the
+  pointer or under a button and stay inside the window. Arrow keys move, Right/Left open
+  and close a submenu (▸), Escape closes. Checkable items are `menuitemcheckbox` with a
+  ✓ in `brand-text`. A disabled item keeps its label and says why in its tooltip.
+
+## Dialog (`ss-dialog`)
+
+A modal `<dialog>` (`src/ui/Dialog.tsx`) on `surface-raised`: title in the display face,
+body in `ink-muted`, actions on the right. Focus moves into it and back when it closes;
+Escape cancels. A destructive action is `ss-btn-stop` and names the item ('Delete
+operation "Pocket"?'); unsaved changes ask Save / Don't save / Cancel.
+
+## Inspector (`sp-insp`)
+
+The right panel: a head (kind label, title, status) and groups split by `line` rules.
+Forms use `SpecForm` (`src/ui/SpecForm.tsx`) with the `ss-field` layout above.
+
+- WCS picker (`sp-wcs`): a radio group beside a stock drawing; the dot marks G54 zero.
+- Heights diagram (`sp-heights`): a side view of the five heights against the stock,
+  labelled in work Z; lines use `ink-muted`, the stock `surface-sunken` and `line-strong`.
+- Placeholder feeds carry the hint "Placeholder — set for your material".
+
+## Generate progress (`sp-progress`)
+
+In the app bar while generating: a spinner, "Generating n of m: name", a bar in `brand`
+and Cancel. Cancel stops before the next operation and changes nothing.
 
 ## Toolbar (`ss-toolbar`)
 

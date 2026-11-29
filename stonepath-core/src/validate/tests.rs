@@ -28,6 +28,7 @@ fn check(moves: Vec<Move>) -> Vec<Issue> {
     let tp = Toolpath {
         tool_id: 1,
         rpm: 10000.0,
+        op_id: 0,
         op_name: "t".into(),
         heights: heights(),
         moves,
@@ -105,6 +106,7 @@ fn missing_feed_and_rpm() {
     let tp = Toolpath {
         tool_id: 1,
         rpm: 0.0,
+        op_id: 0,
         op_name: "t".into(),
         heights: heights(),
         moves: good(),
@@ -122,6 +124,7 @@ fn stepdown_and_stickout_limits() {
     let tp = Toolpath {
         tool_id: 1,
         rpm: 1.0,
+        op_id: 0,
         op_name: "t".into(),
         heights: heights(),
         moves: good(),
@@ -184,6 +187,7 @@ fn ramp_pieces_count_as_one_step() {
     let tp = Toolpath {
         tool_id: 1,
         rpm: 10000.0,
+        op_id: 0,
         op_name: "t".into(),
         heights: heights(),
         moves: vec![

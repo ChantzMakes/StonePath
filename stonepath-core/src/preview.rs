@@ -16,21 +16,52 @@ pub struct PreviewRun {
     pub points: Vec<P3>,
 }
 
+/// Where one move is drawn: run index and the inclusive range of that run's
+/// points. A move with no extent (the first move, a dwell) has
+/// `first == last`, at the point where it happens; None before any run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoveSpan {
+    pub run: usize,
+    pub first: usize,
+    pub last: usize,
+}
+
 /// Flatten a toolpath into runs of equal [`MoveKind`]. The first move has no
 /// known start and only sets the position.
 pub fn toolpath_runs(tp: &Toolpath, chord_tol: f64) -> Vec<PreviewRun> {
+    toolpath_runs_spans(tp, chord_tol).0
+}
+
+/// [`toolpath_runs`], plus where each move of the toolpath lies in them.
+pub fn toolpath_runs_spans(
+    tp: &Toolpath,
+    chord_tol: f64,
+) -> (Vec<PreviewRun>, Vec<Option<MoveSpan>>) {
     let mut runs: Vec<PreviewRun> = Vec::new();
+    let mut spans: Vec<Option<MoveSpan>> = Vec::with_capacity(tp.moves.len());
     let mut pos: Option<P3> = None;
+    // The last point drawn, for moves without extent.
+    let here = |runs: &Vec<PreviewRun>| {
+        runs.last().map(|r| MoveSpan {
+            run: runs.len() - 1,
+            first: r.points.len() - 1,
+            last: r.points.len() - 1,
+        })
+    };
     for m in &tp.moves {
         let to = m.seg.end();
         let Some(from) = pos else {
             pos = Some(to);
+            spans.push(None);
             continue;
         };
         let mut pts = Vec::new();
         match m.seg {
             // No extent to draw.
-            Seg::Dwell { .. } => continue,
+            Seg::Dwell { .. } => {
+                spans.push(here(&runs));
+                continue;
+            }
             Seg::Line { .. } => pts.push(to),
             Seg::Arc { center, cw, .. } => {
                 let mut flat = Vec::new();
@@ -44,6 +75,7 @@ pub fn toolpath_runs(tp: &Toolpath, chord_tol: f64) -> Vec<PreviewRun> {
                 );
             }
         }
+        let n = pts.len();
         match runs.last_mut() {
             Some(r) if r.kind == m.kind => r.points.extend(pts),
             _ => {
@@ -55,9 +87,16 @@ pub fn toolpath_runs(tp: &Toolpath, chord_tol: f64) -> Vec<PreviewRun> {
                 });
             }
         }
+        let r = runs.len() - 1;
+        let len = runs[r].points.len();
+        spans.push(Some(MoveSpan {
+            run: r,
+            first: len - 1 - n,
+            last: len - 1,
+        }));
         pos = Some(to);
     }
-    runs
+    (runs, spans)
 }
 
 /// Outline of a profile at Z = 0. Closed shapes repeat the first point.
@@ -85,6 +124,7 @@ pub fn profile_outline(p: &Profile, chord_tol: f64) -> Vec<P2> {
 /// Toolpaths of a whole generation, tagged with their operation.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PreviewPath {
+    pub op_id: u32,
     pub op_name: String,
     pub tool_id: u32,
     pub runs: Vec<PreviewRun>,
@@ -94,6 +134,7 @@ pub fn preview_paths(paths: &[Toolpath]) -> Vec<PreviewPath> {
     paths
         .iter()
         .map(|tp| PreviewPath {
+            op_id: tp.op_id,
             op_name: tp.op_name.clone(),
             tool_id: tp.tool_id,
             runs: toolpath_runs(tp, tol::PREVIEW_CHORD_TOL),
@@ -110,6 +151,7 @@ mod tests {
         Toolpath {
             tool_id: 1,
             rpm: 1.0,
+            op_id: 0,
             op_name: "t".into(),
             heights: ResolvedHeights {
                 clearance: 10.0,
@@ -152,6 +194,46 @@ mod tests {
         assert_eq!(r[2].points.len(), 3);
         for w in r.windows(2) {
             assert_eq!(w[0].points.last(), w[1].points.first());
+        }
+    }
+
+    #[test]
+    fn spans_say_where_each_move_is_drawn() {
+        use MoveKind::*;
+        let t = tp(vec![
+            line(Rapid, 0.0, 0.0, 10.0),
+            line(Rapid, 0.0, 0.0, 2.0),
+            line(Plunge, 0.0, 0.0, -1.0),
+            Move {
+                kind: Dwell,
+                seg: Seg::Dwell {
+                    at: P3::new(0.0, 0.0, -1.0),
+                    secs: 1.0,
+                },
+                feed: None,
+            },
+            line(Feed, 5.0, 0.0, -1.0),
+            line(Feed, 5.0, 5.0, -1.0),
+        ]);
+        let (runs, spans) = toolpath_runs_spans(&t, 0.01);
+        assert_eq!(runs, toolpath_runs(&t, 0.01));
+        assert_eq!(spans.len(), t.moves.len());
+        let s = |run, first, last| Some(MoveSpan { run, first, last });
+        assert_eq!(
+            spans,
+            vec![
+                None,
+                s(0, 0, 1),
+                s(1, 0, 1),
+                s(1, 1, 1),
+                s(2, 0, 1),
+                s(2, 1, 2)
+            ]
+        );
+        // Every span ends at the move's end point.
+        for (m, sp) in t.moves.iter().zip(&spans).skip(1) {
+            let sp = sp.unwrap();
+            assert_eq!(runs[sp.run].points[sp.last], m.seg.end());
         }
     }
 

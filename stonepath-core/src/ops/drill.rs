@@ -109,6 +109,7 @@ pub fn drill(ctx: &OpCtx, op: &DrillOp, warnings: &mut Vec<String>) -> Result<To
     Ok(Toolpath {
         tool_id: tool.id,
         rpm: tool.feeds.rpm,
+        op_id: c.id,
         op_name: c.name.clone(),
         heights: h,
         moves: linker.finish(),

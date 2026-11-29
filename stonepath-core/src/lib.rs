@@ -45,6 +45,8 @@ pub fn project_from_json(s: &str) -> Result<Project, ProjectError> {
             supported: model::PROJECT_FORMAT_VERSION,
         });
     }
+    let mut p = p;
+    p.assign_op_ids();
     Ok(p)
 }
 

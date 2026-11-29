@@ -16,6 +16,8 @@ pub enum Severity {
 pub struct Issue {
     pub severity: Severity,
     pub op: String,
+    /// The operation's id, when the issue belongs to one.
+    pub op_id: Option<u32>,
     /// Index into the toolpath's moves, when the issue is about one move.
     pub move_index: Option<usize>,
     pub message: String,
@@ -26,6 +28,7 @@ impl Issue {
         Self {
             severity: Severity::Error,
             op: op.into(),
+            op_id: None,
             move_index: idx,
             message: msg.into(),
         }
@@ -34,9 +37,18 @@ impl Issue {
         Self {
             severity: Severity::Warning,
             op: op.into(),
+            op_id: None,
             move_index: idx,
             message: msg.into(),
         }
+    }
+}
+
+impl Issue {
+    /// The same issue, tied to operation `id`.
+    pub fn for_op(mut self, id: u32) -> Self {
+        self.op_id = Some(id);
+        self
     }
 }
 
@@ -64,7 +76,11 @@ const EPS: f64 = tol::POINT_EQ_TOL;
 pub fn validate(paths: &[Toolpath], setup: &Setup, tools: &[Tool]) -> Vec<Issue> {
     let mut out = Vec::new();
     for tp in paths {
+        let from = out.len();
         validate_one(tp, setup, tools, &mut out);
+        for i in &mut out[from..] {
+            i.op_id = Some(tp.op_id);
+        }
     }
     out
 }

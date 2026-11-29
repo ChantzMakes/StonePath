@@ -135,6 +135,7 @@ pub fn pocket(ctx: &OpCtx, op: &PocketOp, warnings: &mut Vec<String>) -> Result<
     Ok(Toolpath {
         tool_id: tool.id,
         rpm: tool.feeds.rpm,
+        op_id: c.id,
         op_name: c.name.clone(),
         heights: h,
         moves: cutter.linker.finish(),

@@ -6,7 +6,8 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { CellRect, MoveKind, Outline, P3, PreviewPath, SimInfo, Stock, Tool } from "./model";
+import type { CellRect, MoveKind, Outline, P3, SimInfo, Stock, Tool } from "./model";
+import { runCount, runKind, type Paths } from "./project/paths";
 
 /** Token per move kind. Non-cutting moves are dashed `line-strong`, cutting
  *  moves `ink-muted`; entries (plunge, ramp) and leads get the state colours
@@ -31,6 +32,12 @@ const SIM_TOP = "ink-muted";
 const SIM_DEEP = "brand";
 const SIM_WALL = "line-strong";
 const TOOL = "brand";
+/** Cutting moves of the selected operations. */
+const PATH_SELECTED = "brand";
+/** The move picked from Messages or the G-code. */
+const MOVE_MARK = "ink";
+/** Other operations' toolpaths while some are selected. */
+const DIMMED_OPACITY = 0.22;
 const BACKGROUND = "surface-sunken";
 
 /** A design token's colour from the current theme. */
@@ -57,6 +64,9 @@ export class Viewer {
   private controls: OrbitControls;
   private profiles = new THREE.Group();
   private paths = new THREE.Group();
+  private moveMark = new THREE.Group();
+  private pathData: Paths | null = null;
+  private litOps: Set<number> | null = null;
   private stock = new THREE.Group();
   private wcs = new THREE.Group();
   private simGroup = new THREE.Group();
@@ -87,7 +97,7 @@ export class Viewer {
 
     const axes = new THREE.AxesHelper(10);
     axes.position.z = 0.001;
-    this.scene.add(this.stock, this.profiles, this.paths, this.wcs, this.simGroup, this.toolMarker, axes);
+    this.scene.add(this.stock, this.profiles, this.paths, this.moveMark, this.wcs, this.simGroup, this.toolMarker, axes);
     // Only the simulated stock and tool are lit; everything else is unlit lines.
     const white = new THREE.Color(1, 1, 1);
     const sun = new THREE.DirectionalLight(white, 2.2);
@@ -186,24 +196,106 @@ export class Viewer {
     this.render();
   }
 
-  setToolpaths(paths: PreviewPath[]) {
+  /** Toolpaths from a generate job (typed arrays, project/paths.ts), or none. */
+  setPaths(p: Paths | null) {
     clear(this.paths);
-    for (const p of paths) {
-      for (const run of p.runs) {
-        const g = new THREE.BufferGeometry().setFromPoints(run.points.map((q) => new THREE.Vector3(q.x, q.y, q.z)));
-        const token = KIND_TOKENS[run.kind];
-        const rapid = run.kind === "Rapid" || run.kind === "Retract";
+    clear(this.moveMark);
+    this.pathData = p;
+    if (p) {
+      const n = runCount(p);
+      for (let i = 0; i < n; i++) {
+        const first = p.runs[i * 4 + 2];
+        const count = p.runs[i * 4 + 3];
+        const kind = runKind(p, i);
+        const g = new THREE.BufferGeometry();
+        // A view into the job's buffer: no copy.
+        g.setAttribute("position", new THREE.BufferAttribute(p.verts.subarray(first * 3, (first + count) * 3), 3));
+        const token = KIND_TOKENS[kind];
+        const rapid = kind === "Rapid" || kind === "Retract";
         const mat = rapid
           ? tagged(new THREE.LineDashedMaterial({ dashSize: 1.5, gapSize: 1 }), token)
           : tagged(new THREE.LineBasicMaterial(), token);
+        mat.userData.base = token;
         const line = new THREE.Line(g, mat);
         if (rapid) line.computeLineDistances();
-        line.userData.kind = run.kind;
-        line.visible = !this.hidden.has(run.kind);
+        line.userData.kind = kind;
+        line.userData.opId = p.runs[i * 4];
+        line.visible = !this.hidden.has(kind);
         line.raycast = () => {};
         this.paths.add(line);
       }
     }
+    this.applyOpHighlight();
+  }
+
+  /** Show these operations' toolpaths in the selection colour and dim the
+   *  rest; null or empty = all as normal. */
+  highlightOps(ids: number[] | null) {
+    this.litOps = ids && ids.length ? new Set(ids) : null;
+    this.applyOpHighlight();
+  }
+
+  private applyOpHighlight() {
+    for (const o of this.paths.children) {
+      const line = o as THREE.Line;
+      const m = line.material as THREE.LineBasicMaterial;
+      const lit = !this.litOps || this.litOps.has(line.userData.opId as number);
+      const cutting = line.userData.kind === "Feed";
+      m.userData.token = this.litOps && lit && cutting ? PATH_SELECTED : m.userData.base;
+      m.color.copy(tokenColor(m.userData.token));
+      m.transparent = !lit;
+      m.opacity = lit ? 1 : DIMMED_OPACITY;
+      m.needsUpdate = true;
+      line.renderOrder = lit && this.litOps ? 3 : 0;
+    }
+    this.render();
+  }
+
+  /** Mark vertices [first, last] of the current toolpaths (one move), or clear. */
+  highlightMove(range: [number, number] | null) {
+    clear(this.moveMark);
+    const p = this.pathData;
+    if (range && p) {
+      const [a, b] = range;
+      const pts = p.verts.slice(a * 3, (b + 1) * 3);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+      const line = new THREE.Line(g, tagged(new THREE.LineBasicMaterial({ depthTest: false }), MOVE_MARK));
+      line.renderOrder = 6;
+      line.raycast = () => {};
+      // The move's end point, so a short move is still visible.
+      const end = new THREE.BufferGeometry();
+      end.setAttribute("position", new THREE.BufferAttribute(p.verts.slice(b * 3, b * 3 + 3), 3));
+      const dot = new THREE.Points(end, tagged(new THREE.PointsMaterial({ size: 8, sizeAttenuation: false, depthTest: false }), MOVE_MARK));
+      dot.renderOrder = 6;
+      dot.raycast = () => {};
+      this.moveMark.add(line, dot);
+    }
+    this.render();
+  }
+
+  /** Centre the view on vertices [first, last], close enough to see them. */
+  frameVerts(first: number, last: number) {
+    const p = this.pathData;
+    if (!p) return;
+    const box = new THREE.Box3();
+    for (let v = first; v <= last; v++) box.expandByPoint(new THREE.Vector3(p.verts[v * 3], p.verts[v * 3 + 1], p.verts[v * 3 + 2]));
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const shift = c.clone().sub(this.controls.target);
+    this.controls.target.copy(c);
+    this.camera.position.add(shift);
+    const e = Math.max(size.x, size.y, size.z, 10) * 3;
+    const aspect = this.frame.w / this.frame.h;
+    this.frame = { w: e * aspect, h: e };
+    this.camera.zoom = 1;
+    this.resize();
+    this.controls.update();
+  }
+
+  /** Show or hide the drawing's outlines (they can't be picked while hidden). */
+  setOutlinesVisible(visible: boolean) {
+    this.profiles.visible = visible;
     this.render();
   }
 
@@ -333,6 +425,7 @@ export class Viewer {
     const worldPerPx = (this.camera.top - this.camera.bottom) / this.camera.zoom / r.height;
     ray.params.Line = { threshold: PICK_PX * worldPerPx };
     ray.setFromCamera(ndc, this.camera);
+    if (!this.profiles.visible) return null;
     const hit = ray.intersectObjects([...this.profileLines.values()], false)[0];
     return hit ? (hit.object.userData.profileId as number) : null;
   }

@@ -31,6 +31,7 @@ pub fn common(refs: Vec<u32>, lead_r: f64) -> OpCommon {
         Lead::None
     };
     OpCommon {
+        id: 0,
         name: "contour".into(),
         tool_id: 1,
         enabled: true,
