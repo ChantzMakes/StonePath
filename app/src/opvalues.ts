@@ -1,5 +1,5 @@
-// Form values ↔ model for Pocket, Drill, Face and the M5 ops (Bore, Slot,
-// Trace, Engrave, 2D Chamfer); Contour lives in model.ts.
+// Form values ↔ model for Pocket, Drill, Face, the M5 ops (Bore, Slot,
+// Trace, Engrave, 2D Chamfer) and 2D Adaptive; Contour lives in model.ts.
 // Pure, like the contour converters, so tests can pin them to the Rust schema.
 
 import {
@@ -11,6 +11,7 @@ import {
   leadLimitations,
   leadOf,
   leadSize,
+  type AdaptiveOp,
   type BoreOp,
   type ChamferOp,
   type CutDirection,
@@ -587,4 +588,89 @@ export function defaultChamferValues(name: string, tool_id: number): ChamferValu
 export function m5FormLimitations(op: { type: string; heights: Heights }): string[] {
   const all = heightLimitations(op.heights);
   return op.type === "Engrave" || op.type === "Chamfer2D" ? all.filter((l) => !l.startsWith("bottom")) : all;
+}
+
+// -------------------------------------------------------------- adaptive ----
+
+export interface AdaptiveValues extends HeightValues, OpBase {
+  direction: CutDirection;
+  max_stepdown: number;
+  optimal_load: number;
+  min_cutting_radius: number;
+  stock_to_leave_wall: number;
+  stock_to_leave_floor: number;
+  /** The helix entry: the only ramp 2D Adaptive takes. */
+  helix_dia: number;
+  helix_angle: number;
+  stay_down_distance: number;
+}
+
+export function adaptiveFromValues(v: AdaptiveValues, refs: number[], base?: AdaptiveOp): AdaptiveOp {
+  const b = base?.passes ?? NO_PASSES;
+  const prev = base?.linking.ramp.type === "Helix" ? base.linking.ramp : undefined;
+  return {
+    type: "Adaptive2D",
+    ...commonOf(v, base, refs),
+    heights: heightsFromValues(v, base?.heights),
+    passes: {
+      ...structuredClone(b),
+      max_stepdown: v.max_stepdown,
+      stock_to_leave_wall: v.stock_to_leave_wall,
+      stock_to_leave_floor: v.stock_to_leave_floor,
+      direction: v.direction,
+    },
+    linking: {
+      ...plainLinking(base),
+      ramp: { type: "Helix", dia: known(v.helix_dia, prev?.dia), angle: known(v.helix_angle, prev?.angle) },
+      stay_down_distance: v.stay_down_distance,
+    },
+    optimal_load: v.optimal_load,
+    min_cutting_radius: known(v.min_cutting_radius, base?.min_cutting_radius),
+  };
+}
+
+export function adaptiveToValues(op: AdaptiveOp): AdaptiveValues {
+  const r = op.linking.ramp;
+  return {
+    ...heightsToValues(op.heights),
+    name: op.name,
+    tool_id: op.tool_id,
+    direction: op.passes.direction,
+    max_stepdown: op.passes.max_stepdown,
+    optimal_load: op.optimal_load,
+    min_cutting_radius: op.min_cutting_radius,
+    stock_to_leave_wall: op.passes.stock_to_leave_wall,
+    stock_to_leave_floor: op.passes.stock_to_leave_floor,
+    helix_dia: r.type === "Helix" ? r.dia : NaN,
+    helix_angle: r.type === "Helix" ? r.angle : NaN,
+    stay_down_distance: op.linking.stay_down_distance,
+  };
+}
+
+/** No invented load, helix or depth: the user sets them for their tool. */
+export function defaultAdaptiveValues(name: string, tool_id: number): AdaptiveValues {
+  return {
+    name,
+    tool_id,
+    direction: "Climb",
+    depth: NaN,
+    max_stepdown: NaN,
+    optimal_load: NaN,
+    min_cutting_radius: 0,
+    stock_to_leave_wall: 0,
+    stock_to_leave_floor: 0,
+    helix_dia: NaN,
+    helix_angle: NaN,
+    stay_down_distance: 0,
+    ...DEFAULT_HEIGHTS,
+  };
+}
+
+/** Settings the form cannot show: height references; leads and finishing
+ *  passes (2D Adaptive uses neither, and keeps them as they are). */
+export function adaptiveFormLimitations(op: AdaptiveOp): string[] {
+  const out = heightLimitations(op.heights);
+  if (op.linking.lead_in.type !== "None" || op.linking.lead_out.type !== "None") out.push("leads (not used by 2D Adaptive)");
+  if (op.passes.finishing_passes > 0) out.push("finishing passes (not used by 2D Adaptive)");
+  return out;
 }

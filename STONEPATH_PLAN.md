@@ -207,7 +207,7 @@ Warnings shown in UI; errors prevent G-code export.
 - Multiple setups, op reordering, enable/disable.
 **Accept:** each op has a fixture + golden + sim check.
 
-### M6 — 2D Adaptive (weeks 8+) — [ ]
+### M6 — 2D Adaptive (weeks 8+) — [x] done 2026-11-29 (CAMotics / air-cut checks still manual — see TESTLOG.md)
 - Engagement-controlled clearing using the height-map/region model. Study FreeCAD Path's Adaptive implementation (LGPL — check license before reusing code).
 **Accept:** engagement never exceeds `optimal_load` + 10% on fixtures; no full-width slotting except entry.
 

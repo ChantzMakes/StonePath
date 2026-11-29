@@ -1,0 +1,145 @@
+{
+  "format_version": 1,
+  "units": "Mm",
+  "setups": [
+    {
+      "name": "Setup 1",
+      "wcs_origin": "StockTopFrontLeft",
+      "stock": {
+        "size": {
+          "x": 70,
+          "y": 50,
+          "z": 10
+        },
+        "min_corner": {
+          "x": 0,
+          "y": 0,
+          "z": -10
+        }
+      },
+      "post": {
+        "kind": "Grbl",
+        "decimals": 3,
+        "line_numbers": false
+      },
+      "operations": [
+        {
+          "type": "Adaptive2D",
+          "name": "Adaptive 6 mm",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "ModelTop",
+              "offset": -6
+            }
+          },
+          "passes": {
+            "max_stepdown": 3,
+            "stepover": 0,
+            "stock_to_leave_wall": 0.2,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "None"
+            },
+            "lead_out": {
+              "type": "None"
+            },
+            "ramp": {
+              "type": "Helix",
+              "dia": 4,
+              "angle": 3
+            },
+            "stay_down_distance": 20
+          },
+          "geometry_refs": [
+            1,
+            2
+          ],
+          "optimal_load": 1.2,
+          "min_cutting_radius": 0
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "id": 1,
+      "number": 1,
+      "name": "6 mm flat endmill (PLACEHOLDER feeds - set your own)",
+      "kind": {
+        "type": "FlatEndmill"
+      },
+      "diameter": 6,
+      "flute_length": 20,
+      "stickout": 30,
+      "feeds": {
+        "rpm": 10000,
+        "cut": 300,
+        "plunge": 100,
+        "ramp": 150
+      }
+    }
+  ],
+  "geometry": [
+    {
+      "id": 1,
+      "layer": "POCKET",
+      "shape": {
+        "type": "Polyline",
+        "points": [
+          {
+            "x": 10,
+            "y": 8
+          },
+          {
+            "x": 60,
+            "y": 8
+          },
+          {
+            "x": 60,
+            "y": 42
+          },
+          {
+            "x": 10,
+            "y": 42
+          }
+        ],
+        "closed": true
+      }
+    },
+    {
+      "id": 2,
+      "layer": "ISLAND",
+      "shape": {
+        "type": "Circle",
+        "center": {
+          "x": 38,
+          "y": 25
+        },
+        "radius": 6
+      }
+    }
+  ]
+}

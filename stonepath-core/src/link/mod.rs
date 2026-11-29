@@ -189,10 +189,24 @@ impl<'a> Linker<'a> {
         if d <= EPS {
             return true;
         }
+        // Only cuts whose swept area can reach the link matter.
+        let m = 2.0 * self.tool_radius;
+        let (lo, hi) = (
+            P2::new(p.x.min(to.x) - m, p.y.min(to.y) - m),
+            P2::new(p.x.max(to.x) + m, p.y.max(to.y) + m),
+        );
+        let near = |pts: &[P2]| {
+            let (mut a, mut b) = (pts[0], pts[0]);
+            for q in pts {
+                a = P2::new(a.x.min(q.x), a.y.min(q.y));
+                b = P2::new(b.x.max(q.x), b.y.max(q.y));
+            }
+            a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y
+        };
         let done: Vec<Vec<P2>> = self
             .cleared
             .iter()
-            .filter(|(zc, _)| *zc <= p.z + EPS)
+            .filter(|(zc, pts)| *zc <= p.z + EPS && near(pts))
             .map(|(_, pts)| pts.clone())
             .collect();
         if done.is_empty() {

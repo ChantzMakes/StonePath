@@ -191,10 +191,12 @@ export interface ChamferOp extends OpCommon {
   tip_offset: number;
 }
 
-/** Operations the UI cannot edit yet are kept as-is (round-tripped untouched). */
-export interface OtherOp extends OpCommon {
+export interface AdaptiveOp extends OpCommon {
   type: "Adaptive2D";
-  [k: string]: unknown;
+  /** Target radial engagement, mm. */
+  optimal_load: number;
+  /** Tightest turn into the material, as a path radius (0 = any). */
+  min_cutting_radius: number;
 }
 
 export type Operation =
@@ -207,7 +209,7 @@ export type Operation =
   | TraceOp
   | EngraveOp
   | ChamferOp
-  | OtherOp;
+  | AdaptiveOp;
 
 /** Motion limits for the cycle-time estimate (GRBL's $110-$112, $120-$122, $11). */
 export interface Machine {

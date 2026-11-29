@@ -1,6 +1,7 @@
 //! Operations: each turns an operation definition + geometry into a
 //! [`Toolpath`] in model coordinates.
 
+pub mod adaptive;
 pub mod bore;
 pub mod chamfer;
 pub mod contour;
@@ -109,10 +110,7 @@ pub fn generate_op(
         Operation::Trace(o) => trace::trace(ctx, o, warnings),
         Operation::Engrave(o) => engrave::engrave(ctx, o, warnings),
         Operation::Chamfer2D(o) => chamfer::chamfer(ctx, o, warnings),
-        other => Err(OpError::Unsupported(format!(
-            "{} operations are not implemented yet",
-            op_type_name(other)
-        ))),
+        Operation::Adaptive2D(o) => adaptive::adaptive(ctx, o, warnings),
     }
 }
 

@@ -285,3 +285,77 @@ disk.
   depth.
 - The validator's per-pass stepdown check covers Trace/Slot/Engrave. Bore's helix is checked
   through its pitch (≤ flute length) instead.
+
+## D34 — Adaptive load = material removed per unit of path (M6)
+
+The "load" that 2D Adaptive holds is the area of material a piece of path removes divided by
+its length. On a straight pass this is the radial engagement (the stepover), and a full-width
+slot has load = tool diameter. It measures what the tool actually does over a stretch of
+path, including the extra material swept on the outside of a turn. An instantaneous
+engagement angle misses that: the first planner used the engagement arc at each point and
+overloaded by up to 50 % in turns toward the material. The planner and the checker (D36) use
+the same definition.
+
+## D35 — Adaptive planner: raster walk at a target load (M6)
+
+Our own design. FreeCAD Path's Adaptive is LGPL. No FreeCAD code was read or reused for this;
+only the general idea of engagement-controlled clearing is shared.
+- Material is a raster (cell ≤ min(load/20, r/30), coarsened above 4 M cells). A cell is cut
+  once its center comes within the tool radius of the path.
+- The tool walks in steps of max(r/6, 2 cells). Each step's turn is found by a scan plus
+  bisection so the step's load (D34, counted on the raster crescent the step sweeps) is as
+  high as possible without passing `optimal_load − 1.5 cells`. Climb turns toward material
+  on the right. Positions outside the tool-center region count as infinite load.
+- When a walk runs out of material, the next one starts next to the nearest material inside
+  the tool-center region, found near the tool first. If there is none, a distance transform
+  over a raster 4× coarser finds one, and the start is checked on the fine raster. The start
+  is then traced back along the material front to where the front begins, so a pass takes
+  the whole front, not its tail. That cut the passes on a rectangle from 665 to about 100. It
+  is then moved back along its way in until the tool is clear of material, so a plunge or
+  link there cuts nothing.
+- Links stay at depth within the stay-down distance when the straight way is clear on the
+  raster, else they retract.
+- A last pass follows the tool-center region's rings (walls and islands). Clearing stops once
+  that pass would stay within the load everywhere.
+
+## D36 — Engagement checker on exact geometry (M6)
+
+`engagement()` sweeps the real output moves (arcs flattened at `CHORD_TOL`) as polygons and
+subtracts each sweep from the material left at that depth. The material is kept in square
+tiles of max(4r, 10) mm so each subtraction touches small polygons: the first version
+compared against every earlier nearby sweep and took 5 minutes on the fixture, the tiled one
+takes about 1 s. A deeper level starts from fresh material. Entry moves (ramps, a helix's flat
+turns and the move back to its center) are swept but not reported. A vertical plunge sweeps
+nothing, so plunging into material shows up as load on the next move. That is how the checker
+caught passes whose start overlapped material.
+
+It shares no code with the planner (polygons vs raster), which is why it can serve as the
+acceptance check.
+
+## D37 — Adaptive entries: helix only (M6)
+
+The helix is the one place the tool cuts full width, so 2D Adaptive requires a helix ramp
+(no plunge or zigzag fallback, unlike Pocket). Its radius is the ramp's diameter / 2, reduced
+to the room the region has. A region with no room for a helix of at least two steps is left
+with a warning. Material next to cleared space that no walk can take (corners a turn limit
+keeps the tool out of) gets no helix: it is left and reported as "left uncut".
+
+## D38 — Core optimized in dev builds (M6)
+
+Root and app workspaces build `stonepath-core` and `clipper2-rust` at `opt-level = 2` in the
+dev profile. Unoptimized, the adaptive planner and its tests ran 10–20× slower (minutes per
+fixture), and the dev bridge was unusable. Debugging the core in a debugger can lower it
+locally.
+
+## D39 — Known M6 limitations
+
+- Corners and walls are finished by many short passes (the tool cannot follow a front into a
+  convex corner of its center region), and then the wall pass. The engagement holds, but the
+  path is busy there and has many links. A dedicated corner strategy (e.g. trochoidal
+  clean-up) is future work.
+- The plan is computed once and replayed at every depth: no stock-aware deeper levels (rest
+  material from a previous level is not used to plan the next).
+- The planning raster limits accuracy to about 1.5 cells. The load target is lowered by that
+  much to stay under `optimal_load`.
+- Planning time grows with pocket area / load. The 50 × 34 fixture plans in about 2 s
+  optimized, and large pockets coarsen the raster.

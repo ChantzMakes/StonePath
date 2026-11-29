@@ -36,6 +36,7 @@ import {
   wcsOrigin,
   type ContourOp,
   type ContourSide,
+  type AdaptiveOp,
   type BoreOp,
   type ChamferOp,
   type ContourValues,
@@ -55,10 +56,14 @@ import {
   type TraceOp,
 } from "./model";
 import {
+  adaptiveFormLimitations,
+  adaptiveFromValues,
+  adaptiveToValues,
   boreFromValues,
   boreToValues,
   chamferFromValues,
   chamferToValues,
+  defaultAdaptiveValues,
   defaultBoreValues,
   defaultChamferValues,
   defaultEngraveValues,
@@ -69,6 +74,7 @@ import {
   pathToValues,
   slotFromValues,
   traceFromValues,
+  type AdaptiveValues,
   type BoreValues,
   type ChamferValues,
   type EngraveValues,
@@ -1347,7 +1353,47 @@ function chamferSpecs(): FieldSpec[] {
   ];
 }
 
+function adaptiveSpecs(): FieldSpec[] {
+  return [
+    { key: "name", label: "Name", type: "text", required: true },
+    toolField((t) => t.kind.type === "FlatEndmill" || t.kind.type === "BallEndmill"),
+    directionField,
+    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
+    { key: "max_stepdown", label: "Max stepdown", type: "number", unit: "mm", gt: 0 },
+    {
+      key: "optimal_load",
+      label: "Optimal load",
+      type: "number",
+      unit: "mm",
+      gt: 0,
+      hint: "Radial engagement to hold (less than the tool diameter); from your tool maker's data",
+    },
+    {
+      key: "min_cutting_radius",
+      label: "Min cutting radius",
+      type: "number",
+      unit: "mm",
+      min: 0,
+      hint: "Tightest turn into the material (0 = any)",
+    },
+    { key: "stock_to_leave_wall", label: "Wall stock to leave", type: "number", unit: "mm", min: 0 },
+    { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
+    {
+      key: "helix_dia",
+      label: "Helix diameter",
+      type: "number",
+      unit: "mm",
+      gt: 0,
+      hint: "Largest entry helix (tool center path); smaller where there is less room",
+    },
+    { key: "helix_angle", label: "Helix angle", type: "number", unit: "°", gt: 0, hint: "From horizontal, under 90" },
+    stayDownField,
+    ...heightFields,
+  ];
+}
+
 type EditableType =
+  | "Adaptive2D"
   | "Contour2D"
   | "Pocket2D"
   | "Drill"
@@ -1382,6 +1428,27 @@ function stepoverCheck(v: Values): string | null {
 }
 
 const OP_KINDS: Record<EditableType, OpKind> = {
+  Adaptive2D: {
+    title: "2D Adaptive",
+    specs: adaptiveSpecs,
+    initial: (n, tool) => defaultAdaptiveValues(`Adaptive ${n}`, tool),
+    toValues: (op) => adaptiveToValues(op as AdaptiveOp),
+    build: (v, refs, base) => adaptiveFromValues(v as unknown as AdaptiveValues, refs, base as AdaptiveOp | undefined),
+    limits: (op) => adaptiveFormLimitations(op as AdaptiveOp),
+    geometry: "profiles",
+    pick: "closed outlines (inner ones are islands)",
+    note: "Holds the load at every point; enters by helix, then a last pass along the walls.",
+    tools: {
+      fits: (t) => t.kind.type === "FlatEndmill" || t.kind.type === "BallEndmill",
+      missing: "2D Adaptive needs an endmill — add one first",
+    },
+    check: (v) => {
+      const t = S.project.tools.find((x) => x.id === v.tool_id);
+      if (t && Number(v.optimal_load) >= t.diameter)
+        return `Optimal load must be less than the tool diameter (${round(t.diameter)} mm)`;
+      return Number(v.helix_angle) >= 90 ? "Helix angle must be under 90°" : null;
+    },
+  },
   Contour2D: {
     title: "2D Contour",
     specs: contourSpecs,
@@ -1590,6 +1657,7 @@ function renderOps() {
         { className: "buttons" },
         add("Face", "Add Face…"),
         add("Pocket2D", "Add Pocket…"),
+        add("Adaptive2D", "Add 2D Adaptive…"),
         add("Drill", "Add Drill…"),
         add("Contour2D", "Add 2D Contour…"),
         add("Bore", "Add Bore…"),

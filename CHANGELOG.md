@@ -1,5 +1,37 @@
 # Changelog
 
+## M6 — 2D Adaptive (2026-11-29)
+
+- `ops::adaptive`: 2D Adaptive clearing of closed outlines (nesting gives islands) with a
+  flat or ball endmill.
+  - The load (material removed per unit of path, i.e. the radial engagement; a full slot is
+    the tool diameter) is held at `optimal_load` at every step. Climb keeps the material on
+    the right, conventional on the left.
+  - New regions are entered by helix, the only full-width cut. The helix is sized to the room
+    available, up to the ramp's diameter.
+  - A last pass runs along the walls and islands, leaving the wall stock.
+  - The 2D plan is cut at every stepdown.
+  - `min_cutting_radius` limits turns into the material.
+  - Errors: a non-endmill tool, a load ≤ 0 or ≥ the tool diameter, or no helix ramp.
+  - Warnings: finishing passes and leads (both unused), regions too narrow for a helix, and
+    material left within reach.
+- `stonepath_core::engagement`: measures the load along any toolpath on exact geometry
+  (swept polygons against the material left, kept in tiles). It is independent of the
+  planner's raster.
+- Linker: the stay-down check sweeps only the cuts near the link (it was all cuts so far,
+  which was slow after an adaptive level). Output is unchanged.
+- `stonepath-core` and `clipper2-rust` build at `opt-level = 2` in dev builds (root and app
+  workspaces). Tests and the dev bridge plan adaptive paths in seconds instead of minutes.
+- App: a 2D Adaptive form (optimal load, min cutting radius, helix diameter and angle,
+  stepdown, stock, stay-down, heights) and an "Add 2D Adaptive…" button. Only endmills are
+  offered. The load must be under the tool diameter. Nothing is pre-filled for load, helix or
+  depth.
+- Fixture: `m6_adaptive`, a 50 × 34 pocket with a Ø12 island, 6 mm tool, load 1.2, two
+  levels and 0.2 wall stock. It has a golden `.nc`, an engagement acceptance test and a
+  height-map check (`tests/engagement_m6.rs`).
+- Tests: 133 core unit (14 new for M6) + 12 golden + 2 M6 acceptance + 9 sim checks +
+  round-trip suites, 6 app command-layer, 31 UI (4 new).
+
 ## M5 — Remaining 2D ops (2026-11-29)
 
 - `ops::bore`: circles only. A helix in half-turn arcs at the cut feed down to depth, then a

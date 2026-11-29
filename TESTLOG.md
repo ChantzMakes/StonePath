@@ -4,6 +4,10 @@ External and physical checks (plan §9). Newest first.
 
 | Date | Milestone | File | Check | Result |
 |---|---|---|---|---|
+| 2026-11-29 | M6 | `stonepath-core/tests/engagement_m6.rs` | Engagement on the real moves of `m6_adaptive` (exact swept polygons, 1 mm windows, both levels): max load ≤ 1.1 × optimal load (1.32 mm) outside the helix entries, nothing near full width; most samples above half the load (no air cutting). Height map: floor at −6 wherever the tool reaches, island top and the 0.2 wall stock untouched, nothing cut beyond reach | Pass |
+| 2026-11-29 | M6 | app (browser dev mode) | Open `m6_adaptive`: op listed as 2D Adaptive and editable (all fields shown from the file); load 7 on a Ø6 tool refused; generate → 6824 lines, ≈ 25:49 cutting, the preview shows a helix spiral, then fronts sweeping the pocket around the island, then the wall pass; "Add 2D Adaptive…" opens an empty form (no load, helix or depth) | Pass |
+| — | M6 | `stonepath-core/tests/golden/m6_adaptive.nc` | Open in CAMotics / NC Viewer | **Pending — manual** |
+| — | M6 | m6_adaptive | Air cut, then a cut in soft material (listen for even load) | Pending |
 | 2026-11-29 | M5 | `stonepath-core/tests/golden/m5_*.nc` | Golden match + height-map sim (`sim_checks_m5.rs`): bore Ø12 flat to −5; slot 6 wide along its center line to −3; trace 3 wide to −1; engrave V-groove 1 mm wide, 0.4 deep, 45° walls; chamfer 1 × 45° on the outline and the bore edge; rest pocket at depth everywhere the 3 mm tool reaches (r 1.5 corners), and the rest pass alone cuts only the four corners | Pass |
 | 2026-11-29 | M5 | app (browser dev mode) | Open `m5_chamfer`: Bore + Chamfer editable with no reset warning, chamfer form offers only cone tools, generate → 64 lines (= golden), sim end shows chamfered bore and outline; Add setup → Setup 2 with a new Trace op generates alone (24 lines), switching back shows Setup 1's ops; V-bit tool form shows angle + tip; `m5_rest` reopens with rest machining ticked, generate → 90 lines (= golden) | Pass |
 | — | M5 | `stonepath-core/tests/golden/m5_*.nc` | Open in CAMotics / NC Viewer | **Pending — manual** |

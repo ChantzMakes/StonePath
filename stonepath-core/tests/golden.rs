@@ -56,6 +56,11 @@ fn m3_part() {
 }
 
 #[test]
+fn m6_adaptive() {
+    golden("m6_adaptive");
+}
+
+#[test]
 fn m5_bore() {
     golden("m5_bore");
 }
