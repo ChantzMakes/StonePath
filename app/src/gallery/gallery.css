@@ -1,0 +1,13 @@
+/* Dev-only gallery layout. Tokens only. */
+html, body { overflow: auto; }
+.gl-page { display: grid; grid-template-columns: 1fr 1fr; min-height: 100%; }
+.gl-col { background: var(--surface); color: var(--ink); padding: var(--space-6); display: grid; gap: var(--space-6); align-content: start; min-width: 0; }
+.gl-heading { margin: 0; font-family: var(--font-display); font-size: var(--type-title-size); line-height: var(--type-title-line); font-weight: 600; }
+.gl-section { display: grid; gap: var(--space-2); }
+.gl-title { margin: 0; font-family: var(--font-display); font-size: var(--type-body-size); font-weight: 600; }
+.gl-demo { display: grid; gap: var(--space-3); }
+.gl-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.gl-stack { display: grid; gap: var(--space-3); max-width: 420px; }
+.gl-tabpanel { padding: var(--space-3); color: var(--ink-muted); }
+.gl-split { display: grid; }
+.gl-code { height: 200px; display: grid; }

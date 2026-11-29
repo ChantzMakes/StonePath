@@ -1,5 +1,64 @@
 # Changelog
 
+## M2 redesign, step 1 — Theme and app shell (2026-11-29)
+
+- The app is now React 19 + TypeScript. New dependencies:
+  - `zustand` (shell state);
+  - `@tanstack/react-virtual` (G-code view);
+  - `@fontsource` Inter, Space Grotesk and JetBrains Mono, bundled with the app so no font
+    loads over the network.
+- Theme:
+  - the StoneSender tokens and component CSS are loaded at the root;
+  - `data-theme` on `<html>` switches between Dark (the default) and Light;
+  - the choice is saved.
+- `theme/stonepath.css` adds tree, input and field, tabs, menu, toolbar, dock and resize
+  handle components, using tokens only. They are documented in `src/theme/README.md`.
+- React wrappers in `src/ui/`: `Button`, `StatusBadge`, `Seg`, `Panel`, `Label`, `AppBar`
+  (with the StonePath lockup), `Field`, `Tabs`, and `GcodeView`, which is virtualised and
+  handles 100k+ line files.
+- Shell layout:
+  - App bar: the lockup, the project name (with `*` when unsaved), the
+    Model · Setup · Simulate switcher, a theme toggle, and **Post…** as the one primary
+    action. Post explains why it is disabled.
+  - A project panel, the viewport and the inspector side by side, and a collapsible bottom
+    dock with Messages (validator issues, each as a badge and a word) and G-code.
+  - The side panels and the dock resize, by mouse or keyboard. Their sizes are saved and
+    clamped so the viewport keeps its minimum.
+- The M2–M7 panels and viewer keep working inside the shell (`legacy.ts`, formerly
+  `main.ts`):
+  - their CSS is rewritten onto tokens;
+  - the workspace switcher shows the sections that belong to each mode;
+  - "Generate & export" sits in the inspector.
+- Viewer colours come from tokens and follow theme changes:
+  - non-cutting moves are dashed `line-strong` and cutting moves `ink-muted`;
+  - entries are `hold` and leads `run`;
+  - selection is `brand`, the WCS uses the axis colours, and the background is
+    `surface-sunken`.
+- Desktop window: minimum 1280 × 800.
+- Dev-only `/gallery` shows every component in both themes. Production builds leave it out.
+- Tests: 49 UI (13 new), including a check that no hard-coded hex colour appears outside
+  `theme/stonesender/`, and one that click handlers sit only on real buttons and inputs.
+
+## M2 redesign, step 0 — Inputs and decisions (2026-11-29)
+
+- The redesign plan is in `docs/STONEPATH_M2_PLAN.md`, with a step checklist in
+  `STONEPATH_PLAN.md`.
+- StoneSender design system added under `app/src/theme/stonesender/`, taken from the
+  owner's "StoneSender" design system and left unchanged. It contains:
+  - `README.md` and `tokens.json`;
+  - `components/bundle.css` and each component's README;
+  - the four logo SVGs and their README.
+- `tokens.css` is generated from `tokens.json` (`npm run tokens`). It defines one CSS
+  variable per token, with Dark as the default theme and Light under
+  `data-theme="light"`. A test checks that it matches `tokens.json` and defines every
+  variable `bundle.css` uses.
+- Decisions D44–D47:
+  - where the design system comes from;
+  - React + Zustand + react-three-fiber for the new UI;
+  - STEP import through OCCT behind a `step` feature, to be proven in step 3;
+  - branding, window size and scope.
+- The app itself is unchanged in this step. Tests: 36 UI (3 new).
+
 ## M7 — StoneSender integration (2026-11-29)
 
 - New post flavour `PostKind::StoneSender` ("GRBL for StoneSender"). The G-code is the

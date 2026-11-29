@@ -1,0 +1,100 @@
+/* Generated from tokens.json (StoneSender v1) by src/theme/tokens.ts.
+   Do not edit: change tokens.json and run `npm run tokens`. */
+
+:root {
+  --font-display: "Space Grotesk", Inter, system-ui, sans-serif;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --type-display-l-size: 32px;
+  --type-display-l-line: 36px;
+  --type-display-l-weight: 600;
+  --type-title-size: 20px;
+  --type-title-line: 26px;
+  --type-title-weight: 600;
+  --type-wordmark-size: 18px;
+  --type-wordmark-line: 24px;
+  --type-wordmark-weight: 600;
+  --type-body-size: 14px;
+  --type-body-line: 20px;
+  --type-body-weight: 400;
+  --type-body-strong-size: 14px;
+  --type-body-strong-line: 20px;
+  --type-body-strong-weight: 600;
+  --type-label-size: 12px;
+  --type-label-line: 16px;
+  --type-label-weight: 500;
+  --type-dro-size: 28px;
+  --type-dro-line: 32px;
+  --type-dro-weight: 500;
+  --type-dro-s-size: 18px;
+  --type-dro-s-line: 24px;
+  --type-dro-s-weight: 500;
+  --type-code-size: 13px;
+  --type-code-line: 20px;
+  --type-code-weight: 400;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+  --control-h: 40px;
+  --jog-size: 56px;
+  --appbar-h: 56px;
+}
+
+:root,
+[data-theme="dark"] {
+  --surface: #0F1114;
+  --surface-raised: #181B20;
+  --surface-sunken: #0A0B0D;
+  --line: #2A2E35;
+  --line-strong: #6B727E;
+  --ink: #ECEDEF;
+  --ink-muted: #A3A8B1;
+  --mark-ink: #ECEDEF;
+  --brand: #E8590C;
+  --brand-hover: #F06A22;
+  --on-brand: #16181D;
+  --brand-text: #FF8A4C;
+  --brand-soft: #4A2A18;
+  --focus-ring: #FF8A4C;
+  --run: #4CC38A;
+  --hold: #F2B84B;
+  --alarm: #FF6B6B;
+  --on-alarm: #16181D;
+  --axis-x: #FF8787;
+  --axis-y: #69DB7C;
+  --axis-z: #74C0FC;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --surface: #F4F4F2;
+  --surface-raised: #FFFFFF;
+  --surface-sunken: #ECECE8;
+  --line: #E4E4E0;
+  --line-strong: #8A8E96;
+  --ink: #16181D;
+  --ink-muted: #5A5D66;
+  --mark-ink: #16181D;
+  --brand: #E8590C;
+  --brand-hover: #F06A22;
+  --on-brand: #16181D;
+  --brand-text: #B23A0A;
+  --brand-soft: #FDE8DB;
+  --focus-ring: #B23A0A;
+  --run: #1F7A3A;
+  --hold: #8A5A00;
+  --alarm: #B02525;
+  --on-alarm: #FFFFFF;
+  --axis-x: #C2255C;
+  --axis-y: #237032;
+  --axis-z: #1864AB;
+  color-scheme: light;
+}

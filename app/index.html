@@ -1,31 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/src/theme/stonesender/assets/Logos/stonesender-mark-small.svg" />
     <title>StonePath</title>
   </head>
   <body>
-    <div id="app">
-      <aside id="sidebar">
-        <header class="brand"><span class="logo">StonePath</span><span id="file-status"></span></header>
-        <section id="sec-file"></section>
-        <section id="sec-geometry"></section>
-        <section id="sec-setup"></section>
-        <section id="sec-machine"></section>
-        <section id="sec-tools"></section>
-        <section id="sec-ops"></section>
-        <section id="sec-generate"></section>
-      </aside>
-      <main id="view-area">
-        <div id="viewer"></div>
-        <div id="view-toolbar"></div>
-        <div id="sim-bar" hidden></div>
-        <div id="view-hint">Drag: rotate · Right-drag: pan · Wheel: zoom · Click an outline to select it</div>
-        <div id="toast"></div>
-      </main>
-    </div>
+    <div id="root"></div>
     <input type="file" id="file-input" hidden />
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

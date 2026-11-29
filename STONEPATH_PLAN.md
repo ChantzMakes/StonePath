@@ -13,7 +13,7 @@
 | App shell | **Tauri** + TypeScript frontend + **three.js** preview | Desktop app, same toolchain |
 | Units | **mm internally**, inch only at import/export | One unit = fewer bugs |
 | First controller / post | **GRBL** | Most common hobby controller; others added as posts |
-| Input geometry | **DXF** first, SVG second, STEP later (out of scope here) | 2D drawings + typed-in depths |
+| Input geometry | **DXF** first, SVG second; STL / OBJ / 3MF / STEP in the M2 redesign, for 2D/2.5D geometry only (see `docs/STONEPATH_M2_PLAN.md`) | 2D drawings + typed-in depths, or faces and edges picked on a 3D model |
 | Integration | **StoneSender** — a GRBL post with StoneSender's job header, and machine limits read from its profiles (M7) | Owner's existing sender program |
 
 If any of these is wrong, change it here first; the rest of the plan follows from this table.
@@ -26,7 +26,7 @@ If any of these is wrong, change it here first; the rest of the plan follows fro
 - Safe, predictable G-code with a visual preview before anything is sent to a machine.
 
 **Non-goals (for now)**
-- 3D surfacing, 4/5-axis, lathe/turning, STEP/B-rep face picking, associativity with a parametric CAD model.
+- 3D surfacing, 4/5-axis, lathe/turning, associativity with a parametric CAD model. (STEP import and face picking for 2D/2.5D geometry moved into scope with the M2 redesign.)
 
 ## 2. Architecture
 
@@ -217,6 +217,14 @@ Warnings shown in UI; errors prevent G-code export.
 - Optional: a "Send to StoneSender" button in StonePath.
 - Outcome (decisions D40–D43): StoneSender consumes plain GRBL `.nc` files; StonePath now writes them with StoneSender's `;stonesender` header and `Tn M6` tool changes, and imports rates, accelerations, travel and spin-up time from StoneSender's saved profiles. The send button needs StoneSender to accept a file from another program first.
 **Accept:** a job generated in StonePath runs in StoneSender with no manual edits.
+
+### M2 redesign — 3D model import, feature-tree UI, StoneSender theme
+Full plan: `docs/STONEPATH_M2_PLAN.md`. It replaces the M2 viewer app above; the core and the M3–M7 features carry over. One step at a time, in order.
+- [x] Step 0 — Inputs and decisions (2026-11-29): design system in `app/src/theme/stonesender/`, decisions D44–D47.
+- [x] Step 1 — Theme and app shell (2026-11-29): React shell in the StoneSender theme, hosting the M2–M7 panels until steps 2–3 (decision D48).
+- [ ] Step 2 — Feature tree, inspector and project state
+- [ ] Step 3 — 3D model import and viewport
+- [ ] Step 4 — 2.5D machining geometry from 3D models
 
 ## 11. Conventions for Claude Code
 

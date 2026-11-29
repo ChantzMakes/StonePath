@@ -1,0 +1,143 @@
+/* StonePath components and shell layout, built on the StoneSender design
+   system (stonesender/tokens.css + components/bundle.css). Tokens only: no
+   colour values here. New `ss-` components follow the design system's rules;
+   `sp-` classes are StonePath's own layout. See theme/README.md. */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+body { font-family: var(--font-sans); font-size: var(--type-body-size); line-height: var(--type-body-line); }
+button, input, select, textarea { font: inherit; color: inherit; }
+
+/* Every interactive element: 2px focus ring, offset 2px. */
+:where(button, input, select, textarea, summary, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+:where(input, select, textarea):focus { outline: none; }
+:where(input, select, textarea):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.ss-label { margin: 0; }
+.ss-btn { white-space: nowrap; }
+.ss-btn-quiet { border-color: transparent; background: transparent; }
+.ss-btn-quiet:hover { background: var(--surface-sunken); }
+
+/* ------------------------------------------------------------------ tree ---- */
+.ss-tree { list-style: none; margin: 0; padding: 0; display: grid; }
+.ss-tree ul { list-style: none; margin: 0; padding: 0; }
+.ss-tree-row {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  min-height: var(--control-h); padding: 0 var(--space-3) 0 calc(var(--space-3) + var(--depth, 0) * var(--space-4));
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink);
+  text-align: left; cursor: pointer;
+}
+.ss-tree-row:hover { background: var(--surface-sunken); }
+.ss-tree-row[aria-selected="true"] { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+.ss-tree-row .ss-tree-twisty { width: 16px; color: var(--ink-muted); flex: none; text-align: center; }
+.ss-tree-row .ss-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-tree-row .ss-tree-meta { color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--type-label-size); font-variant-numeric: tabular-nums; }
+.ss-tree-row.is-suppressed .ss-tree-name { color: var(--ink-muted); text-decoration: line-through; }
+
+/* ------------------------------------------------------- input and field ---- */
+.ss-input {
+  height: var(--control-h); min-width: 0; width: 100%; padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: var(--surface-sunken); color: var(--ink);
+  font-family: var(--font-mono); font-size: var(--type-code-size); font-variant-numeric: tabular-nums;
+}
+select.ss-input { font-family: var(--font-sans); font-size: var(--type-body-size); }
+.ss-input[aria-invalid="true"] { border-color: var(--alarm); }
+.ss-field { display: grid; grid-template-columns: minmax(96px, 40%) minmax(0, 1fr); align-items: center; column-gap: var(--space-3); row-gap: var(--space-1); }
+.ss-field > label { color: var(--ink-muted); }
+.ss-field-control { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ss-field-unit { color: var(--ink-muted); font-size: var(--type-label-size); min-width: 40px; }
+.ss-field-error, .ss-field-hint { grid-column: 2; font-size: var(--type-label-size); line-height: var(--type-label-line); }
+.ss-field-error { color: var(--alarm); }
+.ss-field-error::before { content: "Error: "; font-weight: 600; }
+.ss-field-hint { color: var(--ink-muted); }
+
+/* ------------------------------------------------------------------ tabs ---- */
+.ss-tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); }
+.ss-tabs [role="tab"] {
+  height: var(--control-h); padding: 0 var(--space-3); border: 0; background: transparent;
+  color: var(--ink-muted); font-weight: 600; cursor: pointer; border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.ss-tabs [role="tab"]:hover { color: var(--ink); background: var(--surface-sunken); }
+.ss-tabs [role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--brand); }
+
+/* ------------------------------------------------------------------ menu ---- */
+.ss-menu {
+  display: grid; min-width: 200px; padding: var(--space-1); margin: 0; list-style: none;
+  background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+}
+.ss-menu [role="menuitem"] {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; height: var(--control-h);
+  padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--ink); text-align: left; cursor: pointer;
+}
+.ss-menu [role="menuitem"]:hover, .ss-menu [role="menuitem"]:focus-visible { background: var(--surface-sunken); }
+.ss-menu [role="menuitem"]:disabled { opacity: .45; cursor: not-allowed; }
+.ss-menu [role="separator"] { height: 1px; margin: var(--space-1) 0; background: var(--line); }
+.ss-menu .ss-menu-key { margin-left: auto; color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--type-label-size); }
+
+/* --------------------------------------------------------------- toolbar ---- */
+.ss-toolbar {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1);
+  background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md);
+}
+.ss-toolbar-sep { width: 1px; align-self: stretch; background: var(--line); }
+
+/* ------------------------------------------------------------------ dock ---- */
+.ss-dock { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.ss-dock-head { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--line); }
+.ss-dock-head .ss-tabs { border-bottom: 0; flex: 1; }
+.ss-dock.is-collapsed .ss-dock-head { border-bottom: 0; }
+.ss-dock-body { min-height: 0; overflow: auto; padding: var(--space-3); }
+
+/* Resize handle: a real button in the gap between panels. Drag it, or focus
+   it and use the arrow keys. */
+.ss-split {
+  position: relative; padding: 0; border: 0; background: transparent; color: var(--line-strong); cursor: col-resize;
+  border-radius: var(--radius-sm);
+}
+.ss-split::after { content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 32px; transform: translate(-50%, -50%); border-radius: var(--radius-pill); background: currentColor; opacity: 0; }
+.ss-split:hover::after, .ss-split:focus-visible::after, .ss-split.is-dragging::after { opacity: 1; }
+.ss-split-h { cursor: row-resize; }
+.ss-split-h::after { width: 32px; height: 4px; }
+
+/* ----------------------------------------------------------------- shell ---- */
+#root { height: 100%; }
+.sp-shell {
+  display: grid; height: 100%; min-width: 0;
+  grid-template-rows: var(--appbar-h) minmax(0, 1fr) var(--space-6) var(--sp-dock-h);
+  background: var(--surface);
+}
+.sp-shell.is-dock-closed { grid-template-rows: var(--appbar-h) minmax(0, 1fr) var(--space-6) auto; }
+.sp-main {
+  display: grid; min-height: 0; min-width: 0; padding: var(--space-6) var(--space-6) 0;
+  grid-template-columns: var(--sp-left) var(--space-6) minmax(0, 1fr) var(--space-6) var(--sp-right);
+}
+.sp-dock-row { padding: 0 var(--space-6) var(--space-6); min-height: 0; display: grid; }
+.sp-shell.is-dock-closed .sp-dock-row { padding-bottom: var(--space-6); }
+.sp-side { min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.sp-side > .ss-panel { min-height: 0; overflow-y: auto; overflow-x: hidden; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.sp-panel-head { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; }
+.sp-panel-head .ss-label { flex: 1; }
+.sp-panel-actions { display: flex; gap: var(--space-2); }
+
+.sp-viewport {
+  position: relative; min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-lg);
+}
+
+.sp-appbar-name { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); }
+.sp-appbar-name[data-dirty="true"]::after { content: " *"; color: var(--ink); }
+.sp-mark { flex: none; color: var(--mark-ink); }
+
+.sp-code-scroll { height: 100%; overflow: auto; padding: var(--space-2) 0; }
+.sp-code-scroll .ss-code-line { grid-template-columns: var(--sp-code-num, 48px) 1fr; white-space: pre; }
+
+.sp-messages { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.sp-messages li { display: flex; align-items: baseline; gap: var(--space-3); }
+.sp-messages .sp-msg-op { font-weight: 600; }
+.sp-note { color: var(--ink-muted); margin: 0; }
+.sp-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

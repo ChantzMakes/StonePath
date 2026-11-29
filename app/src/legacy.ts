@@ -1,4 +1,8 @@
-import "./style.css";
+// The M2–M7 panels and viewer, hosted inside the React shell (shell/Shell.tsx)
+// until the feature tree and inspector replace them (M2 redesign, decision D45).
+// The shell provides the elements this file fills (#sec-*, #viewer, #toast…);
+// project name, generation output and the Post action go to the shell store.
+import { useShell } from "./shell/store";
 import { createBackend, type Backend, type SenderProfile } from "./backend";
 import {
   addToLibrary,
@@ -96,7 +100,7 @@ import {
   type FaceValues,
   type PocketValues,
 } from "./opvalues";
-import { KIND_COLORS, Viewer, decodeHeights } from "./viewer";
+import { KIND_TOKENS, Viewer, decodeHeights } from "./viewer";
 
 // ----------------------------------------------------------------- state ----
 
@@ -202,8 +206,13 @@ function h<K extends keyof HTMLElementTagNameMap>(
 }
 
 function button(label: string, onClick: () => void, opts: { primary?: boolean; disabled?: boolean; title?: string } = {}) {
-  const b = h("button", { textContent: label, disabled: !!opts.disabled, title: opts.title ?? "" });
-  if (opts.primary) b.classList.add("primary");
+  const b = h("button", {
+    type: "button",
+    className: opts.primary ? "ss-btn ss-btn-primary" : "ss-btn",
+    textContent: label,
+    disabled: !!opts.disabled,
+    title: opts.title ?? "",
+  });
   b.addEventListener("click", onClick);
   return b;
 }
@@ -362,7 +371,7 @@ function section(id: string, title: string, ...body: (Node | string | null | fal
 function renderFileSection() {
   const f = fileActions();
   const name = S.path ? baseName(S.path) : "Untitled";
-  $("file-status").textContent = `${name}${S.dirty ? " •" : ""}`;
+  useShell.getState().setProject(name, S.dirty);
   const title = `${name}${S.dirty ? " •" : ""} — StonePath`;
   if (title !== lastTitle) backend.setTitle((lastTitle = title));
   section(
@@ -1868,6 +1877,12 @@ async function generate() {
 function renderGenerate() {
   const s = setup();
   const g = S.generated;
+  useShell.getState().setOutput({
+    gcode: g?.gcode ?? null,
+    issues: g?.issues ?? [],
+    stale: S.stale,
+    generated: !!g,
+  });
   const enabled = s?.operations.filter((o) => o.enabled).length ?? 0;
   const body: (Node | null)[] = [
     h(
@@ -2095,7 +2110,7 @@ function renderToolbar() {
       const cb = h("input", { type: "checkbox", checked: true });
       cb.addEventListener("change", () => viewer.setKindVisible(k, cb.checked));
       const sw = h("span", { className: "swatch" });
-      sw.style.background = `#${KIND_COLORS[k].toString(16).padStart(6, "0")}`;
+      sw.style.background = `var(--${KIND_TOKENS[k]})`;
       return h("label", { className: "legend" }, cb, sw, k);
     }),
   );
@@ -2103,9 +2118,15 @@ function renderToolbar() {
 
 // ---------------------------------------------------------------- boot ----
 
-async function main() {
+/** Called once by the shell after it has rendered the host elements. */
+export async function startLegacy() {
   backend = await createBackend();
   viewer = new Viewer($("viewer"));
+  useShell.getState().setPost(() => void exportNc());
+  // Colours come from the theme's CSS variables: redraw when it changes.
+  useShell.subscribe((now, before) => {
+    if (now.theme !== before.theme) viewer.applyTheme();
+  });
   viewer.onPick = (id, additive) => {
     // Picking adds/removes by default while editing an op's geometry.
     toggleSelect(id, additive || S.editingOp !== null);
@@ -2121,4 +2142,7 @@ async function main() {
   if (import.meta.env.DEV) Object.assign(window, { __stonepath: { S, viewer } });
 }
 
-main().catch((e) => toast(errText(e), "error"));
+/** Show an error from starting up where the user sees messages. */
+export function legacyStartFailed(e: unknown) {
+  toast(errText(e), "error");
+}

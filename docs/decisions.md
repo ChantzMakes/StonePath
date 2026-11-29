@@ -440,3 +440,113 @@ only the size can be checked here; StoneSender checks the real position.
   library and warns on a mismatch; it does not change them.
 - The `program` field is the setup's name. Each setup is its own job (one `.nc` per setup).
 - The job-size check compares spans only (see D42).
+
+## D44 — StoneSender design system: source and layout (M2 redesign, step 0)
+
+The plan names a `StoneSender.zip`. The same design system lives in the owner's "StoneSender"
+Design System artifact (version of 2026-11-27), which is where it was taken from. Its
+`project/` files are copied byte for byte into `app/src/theme/stonesender/`:
+- `README.md`, `tokens.json`;
+- `components/bundle.css` and the component READMEs (AppBar, Button, DRO, GcodeView,
+  JogPad, StatusBadge);
+- `assets/Logos/README.md` and the four logo SVGs. These are stored as assets in the
+  artifact and renamed here to their names in `design-system.json`.
+
+Not copied:
+- the per-component `preview.html` pages and the cover: they load fonts from Google over
+  the network, which the plan rules out for the app;
+- `design-system.json`: catalogue metadata for the artifact viewer.
+
+The design system has no `tokens.css`. Its README asks for one custom property per token
+with the theme switched by `data-theme`, so `src/theme/tokens.ts` generates it from
+`tokens.json`:
+- colours go under `:root, [data-theme="dark"]` and `[data-theme="light"]`, so Dark is the
+  default with no attribute;
+- families become `--font-display`, `--font-sans` and `--font-mono`;
+- type styles become `--type-<style>-size`, `-line` and `-weight`;
+- spacing, radius and size tokens keep their names (`--space-4`, `--radius-md`,
+  `--control-h`).
+
+A test keeps `tokens.css` in step with `tokens.json` and checks that every variable
+`bundle.css` uses exists. To update the design system, replace the copied files from the
+artifact and run `npm run tokens`.
+
+## D45 — Frontend: React, Zustand, react-three-fiber (M2 redesign, step 0)
+
+The plan defaults to React, unless the existing shell uses another framework. The current
+app uses none: plain TypeScript, with about 2,100 lines of imperative DOM code in
+`main.ts` and three.js used directly. The owner chose React (2026-11-29), because steps 1–4
+are written around:
+- React component wrappers;
+- a Zustand store with an undo stack;
+- `@react-three/fiber` and `drei` for the viewport;
+- `@tanstack/react-virtual` for the G-code view.
+
+What is kept as it is:
+- the Rust command layer, the dev bridge, and `backend.ts`;
+- the pure TypeScript modules (`model.ts`, `opvalues.ts`, `library.ts`, and the parsing
+  in `forms.ts`) with their tests.
+
+Step 1 brings in React and rebuilds the UI panel by panel. The old `main.ts` and
+`viewer.ts` stay in use until their replacements reach the same features, so the app never
+loses features between commits.
+
+## D46 — STEP import through OCCT, behind a feature (M2 redesign, step 0)
+
+The default is `opencascade-rs` (OCCT bindings) in the new `stonepath-model` crate, behind a
+cargo feature `step`. It is off by default, so the core, CI and the mesh formats don't
+depend on a C++ toolchain.
+
+OCCT builds from source with CMake and a C++ compiler. CMake is not on this machine's PATH
+yet, and CI runs on `ubuntu-latest` and `windows-latest`. The build is therefore proven at
+the start of step 3:
+- `cargo build -p stonepath-model --features step` on Windows, locally and in CI.
+
+If it can't be made to build on Windows CI, the plan's fallback applies: `opencascade.js`
+(WASM) in the frontend, which sends the triangulated B-rep and the face and edge ids to Rust.
+STL, OBJ and 3MF import stays pure Rust (`stl_io`, `tobj`, a zip reader for 3MF) whichever
+way STEP goes.
+
+## D47 — Branding, window and scope for the redesign (M2 redesign, step 0)
+
+- Wordmark: **Stone** in `mark-ink` and **Path** in `brand-text` (Space Grotesk 600),
+  following the StoneSender lockup rules. It sits beside the StoneSender mark until the
+  owner supplies a StonePath mark.
+- Window: minimum 1280×800, Dark theme by default, and the theme choice is saved.
+- Scope: 3D models (STL, OBJ, 3MF, STEP) are imported only to get 2D/2.5D geometry: flat
+  faces, wall loops, holes, outlines, silhouettes and sections. 3D surfacing toolpaths stay
+  out of scope (plan §1).
+- StonePath doesn't drive the machine: no Stop button, DRO or jog pad. Those components
+  stay in the copied design system as reference only.
+
+## D48 — The React shell hosts the old panels until they are replaced (M2 redesign, step 1)
+
+Step 1 builds the window: app bar, three columns and dock. The feature tree, inspector and
+new viewport come in steps 2–3. So that no feature disappears in between (D45), the shell
+hosts the M2–M7 UI:
+- `legacy.ts` (the old `main.ts`) starts after the shell's first render and fills the
+  `#sec-*` sections and the viewport elements.
+- React renders those host elements once, in memoised components, and never touches their
+  children.
+- `legacy.ts` reports to the shell store: the project name and unsaved state, the generated
+  output (G-code, issues, stale), and the Post action. The app bar and dock read them from
+  there.
+- The Model · Setup · Simulate switcher shows the sections for each mode (CSS on
+  `data-mode`); the Project section shows in every mode.
+- "Generate & export" moves into the inspector so the right column has real content before
+  step 2.
+
+Other choices in this step:
+- **Preferences:** the theme and panel sizes are saved in the webview's `localStorage`
+  (`stonepath.theme`, `stonepath.layout`), which the desktop app keeps per user. Sizes are
+  clamped on load and on window resize: the project panel is 260–560 px, the inspector
+  280–520 px, and the viewport keeps at least 400 × 240 px.
+- **Resize handles** are `<button>`s in the gaps between panels. The plan asks that every
+  interactive element be a real button or input; a handle can be dragged, or focused and
+  moved with the arrow keys.
+- **Viewer colours** are tokens read from the computed style when drawn, and again when the
+  theme changes:
+  - rapids and retracts are dashed `line-strong`, and feeds `ink-muted` (plan step 3);
+  - entries (plunge, ramp) are `hold`, and leads `run`. The toggle legend names every kind,
+    so colour is never the only cue;
+  - simulated stock shades from `ink-muted` (untouched) to `brand` (deepest cut).

@@ -1,8 +1,10 @@
+import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 // Tauri expects a fixed port. In a plain browser, /api is proxied to the dev
 // bridge (`npm run bridge`), which runs the same Rust command layer.
 export default defineConfig({
+  plugins: [react()],
   clearScreen: false,
   server: {
     port: 5173,

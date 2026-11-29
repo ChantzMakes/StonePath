@@ -1,29 +1,50 @@
 // three.js preview: stock box, profiles (clickable), toolpaths colored by
 // MoveKind. Model coordinates, Z up, mm.
+//
+// Every colour is a design token (a CSS variable on <html>), read when drawn
+// and again on applyTheme(), so the view follows the Dark / Light theme.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { CellRect, MoveKind, Outline, P3, PreviewPath, SimInfo, Stock, Tool } from "./model";
 
-export const KIND_COLORS: Record<MoveKind, number> = {
-  Rapid: 0xe5484d,
-  Retract: 0xf76b15,
-  Plunge: 0xffd60a,
-  Ramp: 0xffb224,
-  LeadIn: 0x30a46c,
-  Feed: 0x4cc2ff,
-  LeadOut: 0x8e4ec6,
-  Dwell: 0xffffff,
+/** Token per move kind. Non-cutting moves are dashed `line-strong`, cutting
+ *  moves `ink-muted`; entries (plunge, ramp) and leads get the state colours
+ *  so they stand out. The legend names each kind, so colour is never the
+ *  only cue. */
+export const KIND_TOKENS: Record<MoveKind, string> = {
+  Rapid: "line-strong",
+  Retract: "line-strong",
+  Plunge: "hold",
+  Ramp: "hold",
+  LeadIn: "run",
+  Feed: "ink-muted",
+  LeadOut: "run",
+  Dwell: "ink",
 };
 
-const PROFILE_COLOR = 0xc8ccd4;
-const SELECTED_COLOR = 0xff5fd2;
-const STOCK_COLOR = 0x6b7280;
-/** Simulated stock: untouched top, and the color it blends to at the stock bottom. */
-const SIM_TOP_COLOR = new THREE.Color(0xb8bcc4);
-const SIM_DEEP_COLOR = new THREE.Color(0x2b6f8a);
-const SIM_WALL_COLOR = 0x8d939c;
-const TOOL_COLOR = 0xffd166;
+const PROFILE = "ink";
+const SELECTED = "brand";
+const STOCK = "line-strong";
+/** Simulated stock: untouched top, and the colour it blends to at the stock bottom. */
+const SIM_TOP = "ink-muted";
+const SIM_DEEP = "brand";
+const SIM_WALL = "line-strong";
+const TOOL = "brand";
+const BACKGROUND = "surface-sunken";
+
+/** A design token's colour from the current theme. */
+export function tokenColor(token: string): THREE.Color {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(`--${token}`).trim();
+  return new THREE.Color(v || "gray");
+}
+
+/** Material whose colour follows `token` across theme changes. */
+function tagged<M extends THREE.Material & { color: THREE.Color }>(m: M, token: string): M {
+  m.color.copy(tokenColor(token));
+  m.userData.token = token;
+  return m;
+}
 /** Click-pick radius in screen pixels. */
 const PICK_PX = 8;
 /** A pointer that moves farther than this between down and up is a drag. */
@@ -54,7 +75,7 @@ export class Viewer {
     this.host = host;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
-    this.renderer.setClearColor(0x161a21);
+    this.renderer.setClearColor(tokenColor(BACKGROUND));
     host.append(this.renderer.domElement);
 
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -10000, 10000);
@@ -68,9 +89,10 @@ export class Viewer {
     axes.position.z = 0.001;
     this.scene.add(this.stock, this.profiles, this.paths, this.wcs, this.simGroup, this.toolMarker, axes);
     // Only the simulated stock and tool are lit; everything else is unlit lines.
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    const white = new THREE.Color(1, 1, 1);
+    const sun = new THREE.DirectionalLight(white, 2.2);
     sun.position.set(0.4, -0.7, 1);
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.9), sun);
+    this.scene.add(new THREE.AmbientLight(white, 0.9), sun);
 
     this.installPicking();
     new ResizeObserver(() => this.resize()).observe(host);
@@ -84,7 +106,7 @@ export class Viewer {
     this.profileLines.clear();
     for (const o of outlines) {
       const g = new THREE.BufferGeometry().setFromPoints(o.points.map((p) => new THREE.Vector3(p.x, p.y, 0)));
-      const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: PROFILE_COLOR }));
+      const line = new THREE.Line(g, tagged(new THREE.LineBasicMaterial(), PROFILE));
       line.userData.profileId = o.id;
       this.profileLines.set(o.id, line);
       this.profiles.add(line);
@@ -101,7 +123,8 @@ export class Viewer {
     for (const [id, line] of this.profileLines) {
       const m = line.material as THREE.LineBasicMaterial;
       const sel = this.selection.has(id);
-      m.color.setHex(sel ? SELECTED_COLOR : PROFILE_COLOR);
+      m.userData.token = sel ? SELECTED : PROFILE;
+      m.color.copy(tokenColor(m.userData.token));
       line.renderOrder = sel ? 2 : 1;
     }
     this.render();
@@ -114,20 +137,22 @@ export class Viewer {
       const box = new THREE.BoxGeometry(s.x, s.y, s.z);
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(box),
-        new THREE.LineBasicMaterial({ color: STOCK_COLOR, transparent: true, opacity: 0.8 }),
+        tagged(new THREE.LineBasicMaterial({ transparent: true, opacity: 0.8 }), STOCK),
       );
       const fill = new THREE.Mesh(
         box,
         // Pushed back in depth so profiles on the stock top (Z = 0) are not tinted.
-        new THREE.MeshBasicMaterial({
-          color: STOCK_COLOR,
-          transparent: true,
-          opacity: 0.08,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: 1,
-          polygonOffsetUnits: 1,
-        }),
+        tagged(
+          new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0.08,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: 1,
+            polygonOffsetUnits: 1,
+          }),
+          STOCK,
+        ),
       );
       fill.visible = !this.sim;
       for (const o of [edges, fill]) {
@@ -144,17 +169,17 @@ export class Viewer {
     clear(this.wcs);
     if (origin) {
       const size = 6;
-      const mk = (dx: number, dy: number, dz: number, color: number) => {
+      const mk = (dx: number, dy: number, dz: number, token: string) => {
         const g = new THREE.BufferGeometry().setFromPoints([
           new THREE.Vector3(0, 0, 0),
           new THREE.Vector3(dx * size, dy * size, dz * size),
         ]);
-        const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, depthTest: false }));
+        const l = new THREE.Line(g, tagged(new THREE.LineBasicMaterial({ depthTest: false }), token));
         l.renderOrder = 5;
         return l;
       };
       const t = new THREE.Group();
-      t.add(mk(1, 0, 0, 0xff6b6b), mk(0, 1, 0, 0x51cf66), mk(0, 0, 1, 0x4dabf7));
+      t.add(mk(1, 0, 0, "axis-x"), mk(0, 1, 0, "axis-y"), mk(0, 0, 1, "axis-z"));
       t.position.set(origin.x, origin.y, origin.z);
       this.wcs.add(t);
     }
@@ -166,11 +191,11 @@ export class Viewer {
     for (const p of paths) {
       for (const run of p.runs) {
         const g = new THREE.BufferGeometry().setFromPoints(run.points.map((q) => new THREE.Vector3(q.x, q.y, q.z)));
-        const color = KIND_COLORS[run.kind];
+        const token = KIND_TOKENS[run.kind];
         const rapid = run.kind === "Rapid" || run.kind === "Retract";
         const mat = rapid
-          ? new THREE.LineDashedMaterial({ color, dashSize: 1.5, gapSize: 1 })
-          : new THREE.LineBasicMaterial({ color });
+          ? tagged(new THREE.LineDashedMaterial({ dashSize: 1.5, gapSize: 1 }), token)
+          : tagged(new THREE.LineBasicMaterial(), token);
         const line = new THREE.Line(g, mat);
         if (rapid) line.computeLineDistances();
         line.userData.kind = run.kind;
@@ -265,6 +290,20 @@ export class Viewer {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Re-read every colour from the current theme and redraw. */
+  applyTheme() {
+    this.renderer.setClearColor(tokenColor(BACKGROUND));
+    this.scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+        const token = m.userData.token as string | undefined;
+        if (token && "color" in m) (m.color as THREE.Color).copy(tokenColor(token));
+      }
+    });
+    this.sim?.recolor();
+    this.render();
+  }
+
   // ------------------------------------------------------------ picking ----
 
   private installPicking() {
@@ -309,6 +348,8 @@ class SimMesh {
   private col: Float32Array;
   private ring: number[];
   private wallPos: Float32Array;
+  private topColor = tokenColor(SIM_TOP);
+  private deepColor = tokenColor(SIM_DEEP);
 
   constructor(info: SimInfo) {
     this.info = info;
@@ -322,7 +363,7 @@ class SimMesh {
         this.pos[k] = origin.x + (i + 0.5) * cell;
         this.pos[k + 1] = origin.y + (j + 0.5) * cell;
         this.pos[k + 2] = top;
-        SIM_TOP_COLOR.toArray(this.col, k);
+        this.topColor.toArray(this.col, k);
       }
     const idx: number[] = [];
     for (let j = 0; j + 1 < ny; j++)
@@ -356,7 +397,7 @@ class SimMesh {
     wg.setIndex(widx);
     this.walls = new THREE.Mesh(
       wg,
-      new THREE.MeshLambertMaterial({ color: SIM_WALL_COLOR, flatShading: true, side: THREE.DoubleSide }),
+      tagged(new THREE.MeshLambertMaterial({ flatShading: true, side: THREE.DoubleSide }), SIM_WALL),
     );
     this.walls.raycast = () => {};
     this.updateWalls();
@@ -372,7 +413,7 @@ class SimMesh {
         const v = z[(j - r.j0) * w + (i - r.i0)];
         const k = (j * nx + i) * 3;
         this.pos[k + 2] = v;
-        c.copy(SIM_TOP_COLOR).lerp(SIM_DEEP_COLOR, Math.min(1, Math.max(0, (top - v) / span)));
+        c.copy(this.topColor).lerp(this.deepColor, Math.min(1, Math.max(0, (top - v) / span)));
         c.toArray(this.col, k);
       }
     const g = this.top.geometry;
@@ -380,6 +421,20 @@ class SimMesh {
     g.attributes.color.needsUpdate = true;
     g.computeBoundingSphere();
     if (r.i0 === 0 || r.j0 === 0 || r.i1 === nx || r.j1 === this.info.ny) this.updateWalls();
+  }
+
+  /** Theme changed: recolour the surface from the heights it shows. */
+  recolor() {
+    this.topColor = tokenColor(SIM_TOP);
+    this.deepColor = tokenColor(SIM_DEEP);
+    const { top, bottom } = this.info;
+    const span = Math.max(top - bottom, 1e-6);
+    const c = new THREE.Color();
+    for (let k = 0; k < this.pos.length; k += 3) {
+      c.copy(this.topColor).lerp(this.deepColor, Math.min(1, Math.max(0, (top - this.pos[k + 2]) / span)));
+      c.toArray(this.col, k);
+    }
+    this.top.geometry.attributes.color.needsUpdate = true;
   }
 
   private updateWalls() {
@@ -400,7 +455,7 @@ class SimMesh {
 function toolMesh(t: Tool): THREE.Object3D {
   const r = t.diameter / 2;
   const len = Math.max(t.flute_length, t.diameter);
-  const mat = new THREE.MeshLambertMaterial({ color: TOOL_COLOR, transparent: true, opacity: 0.75 });
+  const mat = tagged(new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.75 }), TOOL);
   const g = new THREE.Group();
   const cyl = (from: number, to: number, rb = r) => {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, rb, to - from, 32), mat);
