@@ -109,3 +109,45 @@ pub fn plate_project(ops: Vec<Operation>) -> Project {
         ..Project::default()
     }
 }
+
+/// 40×24 pocket (profile 1) with a Ø8 island at its center (profile 2), in
+/// 50×34×10 stock whose top is the model top.
+pub fn pocket_project(ops: Vec<Operation>) -> Project {
+    let mut p = plate_project(ops);
+    p.setups[0].stock = Stock {
+        size: P3::new(50.0, 34.0, 10.0),
+        min_corner: P3::new(-5.0, -5.0, -10.0),
+    };
+    p.geometry = vec![
+        Profile {
+            id: 1,
+            layer: "0".into(),
+            shape: Shape::Polyline {
+                points: rect(0.0, 0.0, 40.0, 24.0),
+                closed: true,
+            },
+        },
+        Profile {
+            id: 2,
+            layer: "0".into(),
+            shape: Shape::Circle {
+                center: P2::new(20.0, 12.0),
+                radius: 4.0,
+            },
+        },
+    ];
+    p
+}
+
+pub fn pocket_op(refs: Vec<u32>, ramp: Ramp) -> PocketOp {
+    let mut c = common(refs, 0.0);
+    c.name = "pocket".into();
+    c.heights.bottom = HeightRef::new(HeightFrom::ModelTop, -4.0);
+    c.passes.stepover = 2.4;
+    c.linking.ramp = ramp;
+    PocketOp {
+        common: c,
+        smoothing: false,
+        min_ramp_dia: 1.0,
+    }
+}

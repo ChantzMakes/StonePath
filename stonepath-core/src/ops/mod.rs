@@ -2,6 +2,9 @@
 //! [`Toolpath`] in model coordinates.
 
 pub mod contour;
+pub mod drill;
+pub mod face;
+pub mod pocket;
 
 use crate::model::{HeightFrom, HeightRef, Heights, Operation, Project, Setup};
 use crate::toolpath::{ResolvedHeights, Toolpath};
@@ -89,6 +92,9 @@ pub fn generate_op(
 ) -> Result<Toolpath, OpError> {
     match op {
         Operation::Contour2D(c) => contour::contour(ctx, c, warnings),
+        Operation::Pocket2D(o) => pocket::pocket(ctx, o, warnings),
+        Operation::Drill(o) => drill::drill(ctx, o, warnings),
+        Operation::Face(o) => face::face(ctx, o, warnings),
         other => Err(OpError::Unsupported(format!(
             "{} operations are not implemented yet",
             op_type_name(other)

@@ -13,6 +13,7 @@ export const KIND_COLORS: Record<MoveKind, number> = {
   LeadIn: 0x30a46c,
   Feed: 0x4cc2ff,
   LeadOut: 0x8e4ec6,
+  Dwell: 0xffffff,
 };
 
 const PROFILE_COLOR = 0xc8ccd4;

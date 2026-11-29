@@ -18,9 +18,16 @@ export type FieldSpec =
       /** Only shown / validated when this returns true for the current raw values. */
       when?: (raw: RawValues) => boolean;
     }
-  | { key: string; label: string; type: "text"; hint?: string; required?: boolean }
-  | { key: string; label: string; type: "select"; options: [string, string][]; hint?: string }
-  | { key: string; label: string; type: "checkbox"; hint?: string };
+  | { key: string; label: string; type: "text"; hint?: string; required?: boolean; when?: (raw: RawValues) => boolean }
+  | {
+      key: string;
+      label: string;
+      type: "select";
+      options: [string, string][];
+      hint?: string;
+      when?: (raw: RawValues) => boolean;
+    }
+  | { key: string; label: string; type: "checkbox"; hint?: string; when?: (raw: RawValues) => boolean };
 
 export type RawValues = Record<string, string | boolean>;
 export type Values = Record<string, string | number | boolean>;
@@ -33,7 +40,7 @@ export interface ParseResult {
 const numberRe = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
 export function visible(spec: FieldSpec, raw: RawValues): boolean {
-  return spec.type !== "number" || !spec.when || spec.when(raw);
+  return !spec.when || spec.when(raw);
 }
 
 export function parseFields(specs: FieldSpec[], raw: RawValues): ParseResult {

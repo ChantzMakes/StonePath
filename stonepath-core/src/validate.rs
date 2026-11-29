@@ -88,6 +88,8 @@ fn validate_one(tp: &Toolpath, setup: &Setup, tools: &[Tool], out: &mut Vec<Issu
 
     let mut pos: Option<P3> = None;
     let mut last_plunge_z: Option<f64> = None;
+    let mut run_ref = stock_top;
+    let mut prev_descending = false;
     let mut min_cut_z = f64::INFINITY;
     let mut cutting_moves = 0usize;
     // (count, first index, lowest z) of moves below the stock.
@@ -101,6 +103,28 @@ fn validate_one(tp: &Toolpath, setup: &Setup, tools: &[Tool], out: &mut Vec<Issu
             below.0 += 1;
             below.1.get_or_insert(i);
             below.2 = below.2.min(to.z);
+        }
+
+        let is_dwell_seg = matches!(m.seg, Seg::Dwell { .. });
+        if is_dwell_seg != (m.kind == MoveKind::Dwell) {
+            out.push(Issue::error(op, idx, "dwell kind and segment do not match"));
+            pos = Some(to);
+            continue;
+        }
+        if let Seg::Dwell { secs, .. } = m.seg {
+            if secs.is_nan() || secs <= 0.0 {
+                out.push(Issue::error(op, idx, "dwell time must be > 0"));
+            }
+            if pos.is_none_or(|p| p.dist3(to) > EPS) {
+                out.push(Issue::error(
+                    op,
+                    idx,
+                    "dwell must stay at the current position",
+                ));
+            }
+            prev_descending = false;
+            pos = Some(to);
+            continue;
         }
 
         if m.kind.is_rapid() {
@@ -173,12 +197,15 @@ fn validate_one(tp: &Toolpath, setup: &Setup, tools: &[Tool], out: &mut Vec<Issu
                 }
             }
             min_cut_z = min_cut_z.min(to.z);
-            if matches!(m.kind, MoveKind::Plunge | MoveKind::Ramp) {
-                let step = match last_plunge_z {
-                    Some(prev) if to.z < prev - EPS => prev - to.z,
-                    Some(prev) if (to.z - prev).abs() <= EPS => 0.0,
-                    _ => stock_top - to.z,
-                };
+            let descending = matches!(m.kind, MoveKind::Plunge | MoveKind::Ramp);
+            if descending {
+                // A run of consecutive plunge/ramp moves (e.g. helix pieces)
+                // counts as one step, measured from where the run started:
+                // the previous run's bottom, or the stock top.
+                if !prev_descending {
+                    run_ref = last_plunge_z.unwrap_or(stock_top);
+                }
+                let step = (run_ref - to.z).max(0.0);
                 if step > tool.flute_length + EPS {
                     out.push(Issue::error(
                         op,
@@ -191,6 +218,10 @@ fn validate_one(tp: &Toolpath, setup: &Setup, tools: &[Tool], out: &mut Vec<Issu
                 }
                 last_plunge_z = Some(to.z);
             }
+            prev_descending = descending;
+        }
+        if m.kind.is_rapid() {
+            prev_descending = false;
         }
         pos = Some(to);
     }

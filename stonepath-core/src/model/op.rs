@@ -263,9 +263,10 @@ pub enum DrillCycle {
     Peck {
         q: f64,
     },
-    /// Short retract every `q` mm.
+    /// Short retract of `retract` mm every `q` mm.
     ChipBreak {
         q: f64,
+        retract: f64,
     },
 }
 
@@ -279,7 +280,8 @@ pub struct DrillOp {
     pub cycle: DrillCycle,
     /// Seconds at the bottom of each hole.
     pub dwell: f64,
-    /// Emit G81/G83 canned cycles instead of expanded moves.
+    /// Emit G81/G83 canned cycles instead of expanded moves (posts without
+    /// canned cycles, like GRBL, always expand).
     pub canned_cycles: bool,
 }
 

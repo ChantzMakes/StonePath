@@ -24,6 +24,25 @@ pub const POINT_EQ_TOL: f64 = 1.0e-6;
 /// validator rejects it.
 pub const ARC_RADIUS_TOL: f64 = 0.002;
 
+/// Fitted arcs with a larger radius than this are emitted as lines instead
+/// (huge radii make I/J words numerically fragile), mm.
+pub const ARC_FIT_MAX_RADIUS: f64 = 1000.0;
+
+/// Slack when checking that a stay-down link stays inside already-cleared
+/// material: the link's swept disk is shrunk by this much, mm.
+pub const STAY_DOWN_CLEAR_TOL: f64 = 0.01;
+
+/// Leftover area below which a link counts as fully inside cleared
+/// material, mm².
+pub const STAY_DOWN_AREA_TOL: f64 = 1.0e-3;
+
+/// Height-map checks: how far outside a boundary a cut may reach before it
+/// counts as a gouge (arc fitting + flattening + cell sampling), mm.
+pub const SIM_CHECK_TOL: f64 = 0.02;
+
+/// Hole and drill diameters further apart than this get a warning, mm.
+pub const DIAMETER_MATCH_TOL: f64 = 0.01;
+
 /// Miter limit passed to Clipper2 for `Join::Miter` (multiples of delta).
 pub const MITER_LIMIT: f64 = 2.0;
 

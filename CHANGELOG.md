@@ -1,5 +1,30 @@
 # Changelog
 
+## M3 — Pocket, Drill, Face, Tabs, Ramps (2026-11-29)
+
+- `ops::pocket`: 2D Pocket from any set of closed profiles (nesting parity → pocket / island /
+  pocket…), offset rings cleared inside-out per region, helix entry with fallback to zigzag and
+  then plunge (warned), wall/floor stock, finishing passes at the wall last with leads.
+- `ops::drill`: Simple / Peck / Chip-break cycles expanded into moves, dwell (`G4 P`), optional
+  diameter filter, shortest-tour hole order.
+- `ops::face`: Raster (zigzag at any angle) or Spiral over the stock grown by an overhang,
+  optional multiple depths.
+- Contour: tabs (count or spacing; rectangular or triangular), deepest-nested profiles first then
+  nearest, stay-down between profiles.
+- `link`: rewritten linker — helix/zigzag entries at the tool ramp feed, stay-down linking only
+  through already-cut material, contour cuts with tabs.
+- `geom`: arc fitting of offset output (`fit`), region queries (`region`), open-path sweeps,
+  path splitting by length. Contours and pockets now emit G2/G3 at corners.
+- Toolpath IR: `Seg::Dwell` / `MoveKind::Dwell`. Validator: stepdown is measured per run of
+  plunge/ramp moves (a helix is one step), dwell checks.
+- `sim`: height-map stock simulation for flat endmills and drills (used by tests now; viewer in M4).
+- App: Pocket, Drill and Face forms; contour form gains tabs and stay-down; tool form gains type
+  (flat / ball / drill) and point angle; form fields can depend on selects and checkboxes.
+- Fixture `m3_part` (pocket + island + 4 holes + outline with 4 tabs): golden G-code and sim
+  checks (floor, island, holes, frame, tab widths). `m1_plate.nc` re-blessed (corner arcs,
+  direct final retract).
+- Tests: 98 core, 3 app command-layer, 16 UI (the M3 fixture is rebuilt exactly from form values).
+
 ## M2 — Viewer app (2026-11-28)
 
 - `app/`: Tauri 2 desktop app with a TypeScript + three.js UI (no UI framework).

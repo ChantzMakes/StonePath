@@ -23,12 +23,33 @@ import {
   type ContourOp,
   type ContourSide,
   type ContourValues,
+  type DrillOp,
+  type FaceOp,
   type GenerateResponse,
+  type Operation,
+  type PocketOp,
   type Profile,
   type Project,
   type SetupValues,
   type ToolValues,
 } from "./model";
+import {
+  defaultDrillValues,
+  defaultFaceValues,
+  defaultPocketValues,
+  drillFormLimitations,
+  drillFromValues,
+  drillToValues,
+  faceFormLimitations,
+  faceFromValues,
+  faceToValues,
+  pocketFormLimitations,
+  pocketFromValues,
+  pocketToValues,
+  type DrillValues,
+  type FaceValues,
+  type PocketValues,
+} from "./opvalues";
 import { KIND_COLORS, Viewer } from "./viewer";
 
 // ----------------------------------------------------------------- state ----
@@ -45,6 +66,8 @@ interface State {
   stale: boolean;
   editingTool: number | "new" | null;
   editingOp: number | "new" | null;
+  /** Type of the operation being created (editingOp === "new"). */
+  newOpType: EditableType;
   /** Geometry refs of the op being edited. */
   editRefs: number[];
   activeOp: number | null;
@@ -61,6 +84,7 @@ const S: State = {
   stale: false,
   editingTool: null,
   editingOp: null,
+  newOpType: "Contour2D",
   editRefs: [],
   activeOp: null,
   busy: false,
@@ -426,13 +450,31 @@ const round = (v: number) => Math.round(v * 1000) / 1000;
 const toolSpecs: FieldSpec[] = [
   { key: "number", label: "Tool number", type: "number", int: true, min: 1 },
   { key: "name", label: "Description", type: "text", required: true },
+  {
+    key: "kind",
+    label: "Type",
+    type: "select",
+    options: [
+      ["FlatEndmill", "Flat endmill"],
+      ["BallEndmill", "Ball endmill"],
+      ["Drill", "Drill"],
+    ],
+  },
+  {
+    key: "point_angle",
+    label: "Point angle",
+    type: "number",
+    unit: "°",
+    gt: 0,
+    when: (r) => r.kind === "Drill",
+  },
   { key: "diameter", label: "Diameter", type: "number", unit: "mm", gt: 0 },
   { key: "flute_length", label: "Flute length", type: "number", unit: "mm", gt: 0 },
   { key: "stickout", label: "Stickout", type: "number", unit: "mm", gt: 0, hint: "Length out of the holder" },
   { key: "rpm", label: "Spindle speed", type: "number", unit: "rpm", gt: 0 },
   { key: "cut", label: "Cutting feed", type: "number", unit: "mm/min", gt: 0 },
   { key: "plunge", label: "Plunge feed", type: "number", unit: "mm/min", gt: 0 },
-  { key: "ramp", label: "Ramp feed", type: "number", unit: "mm/min", gt: 0, hint: "Used by ramp entries (coming in M3)" },
+  { key: "ramp", label: "Ramp feed", type: "number", unit: "mm/min", gt: 0, hint: "Helix / zigzag entries and tab ramps" },
 ];
 
 function renderTools() {
@@ -460,13 +502,15 @@ function renderTools() {
       `tool:${S.editingTool}`,
       host,
       toolSpecs,
-      editing ? toolToValues(editing) : { number: tools.reduce((m, t) => Math.max(m, t.number), 0) + 1, name: "Flat endmill" },
+      editing
+        ? toolToValues(editing)
+        : { number: tools.reduce((m, t) => Math.max(m, t.number), 0) + 1, name: "Flat endmill", kind: "FlatEndmill" },
     );
     const save = () => {
       const v = form.read() as unknown as ToolValues | null;
       if (!v) return;
       if (tools.some((t) => t.number === v.number && t.id !== editing?.id)) return toast(`T${v.number} already exists`, "error");
-      const tool = toolFromValues(editing?.id ?? nextId(tools), v);
+      const tool = toolFromValues(editing?.id ?? nextId(tools), v, editing ?? undefined);
       if (editing) Object.assign(editing, tool);
       else tools.push(tool);
       drafts.delete(`tool:${S.editingTool}`);
@@ -477,7 +521,7 @@ function renderTools() {
       h(
         "div",
         { className: "editor" },
-        h("h3", { textContent: editing ? `Edit T${editing.number}` : "New tool (flat endmill)" }),
+        h("h3", { textContent: editing ? `Edit T${editing.number}` : "New tool" }),
         h("p", {
           className: "note",
           textContent: "StonePath has no built-in feeds and speeds. Enter values for your machine, tool and material.",
@@ -519,16 +563,76 @@ function deleteTool(id: number) {
 
 // ---------------------------------------------------------- operations ----
 
+const toolField = (): FieldSpec => ({
+  key: "tool_id",
+  label: "Tool",
+  type: "select",
+  options: S.project.tools.map((t) => [String(t.id), `T${t.number} Ø${round(t.diameter)} ${t.name}`]),
+});
+
+const heightFields: FieldSpec[] = [
+  { key: "clearance", label: "Clearance above stock", type: "number", unit: "mm", min: 0 },
+  { key: "retract", label: "Retract above stock", type: "number", unit: "mm", min: 0 },
+  { key: "feed_height", label: "Feed height above stock", type: "number", unit: "mm", min: 0 },
+];
+
+const directionField: FieldSpec = {
+  key: "direction",
+  label: "Direction",
+  type: "select",
+  options: [
+    ["Climb", "Climb"],
+    ["Conventional", "Conventional"],
+  ],
+};
+
+const leadFields: FieldSpec[] = [
+  {
+    key: "lead",
+    label: "Lead in/out",
+    type: "select",
+    options: [
+      ["Arc", "Tangent arc (90°)"],
+      ["Line", "Tangent line"],
+      ["None", "None"],
+    ],
+  },
+  {
+    key: "lead_size",
+    label: "Lead radius / length",
+    type: "number",
+    unit: "mm",
+    gt: 0,
+    when: (r) => r.lead !== "None",
+  },
+];
+
+const stayDownField: FieldSpec = {
+  key: "stay_down_distance",
+  label: "Stay down within",
+  type: "number",
+  unit: "mm",
+  min: 0,
+  hint: "Feed across at depth instead of retracting when the next entry is this close and the way is already cut. 0 = always retract.",
+};
+
+const finishingFields: FieldSpec[] = [
+  { key: "finishing_passes", label: "Finishing passes", type: "number", int: true, min: 0 },
+  {
+    key: "finishing_stepover",
+    label: "Finishing stepover",
+    type: "number",
+    unit: "mm",
+    gt: 0,
+    when: (r) => Number(r.finishing_passes) > 0,
+  },
+];
+
 function contourSpecs(): FieldSpec[] {
-  const n = (k: string) => (raw: Record<string, string | boolean>) => raw[k] as string;
+  const tabs = (r: RawValues) => r.tabs === true;
   return [
     { key: "name", label: "Name", type: "text", required: true },
-    {
-      key: "tool_id",
-      label: "Tool",
-      type: "select",
-      options: S.project.tools.map((t) => [String(t.id), `T${t.number} Ø${round(t.diameter)} ${t.name}`]),
-    },
+    toolField(),
     {
       key: "side",
       label: "Side",
@@ -539,15 +643,7 @@ function contourSpecs(): FieldSpec[] {
         ["On", "On the line (tool center)"],
       ],
     },
-    {
-      key: "direction",
-      label: "Direction",
-      type: "select",
-      options: [
-        ["Climb", "Climb"],
-        ["Conventional", "Conventional"],
-      ],
-    },
+    directionField,
     { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
     { key: "multiple_depths", label: "Multiple depths", type: "checkbox" },
     {
@@ -560,38 +656,249 @@ function contourSpecs(): FieldSpec[] {
     },
     { key: "stock_to_leave_wall", label: "Wall stock to leave", type: "number", unit: "mm", min: 0 },
     { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
-    { key: "finishing_passes", label: "Finishing passes", type: "number", int: true, min: 0 },
+    ...finishingFields,
+    ...leadFields,
+    { key: "tabs", label: "Tabs", type: "checkbox", hint: "Leave bridges that hold the part on the deepest passes" },
     {
-      key: "finishing_stepover",
-      label: "Finishing stepover",
+      key: "tab_placement",
+      label: "Tab placement",
+      type: "select",
+      options: [
+        ["Count", "Number of tabs per profile"],
+        ["Spacing", "Approximate spacing"],
+      ],
+      when: tabs,
+    },
+    {
+      key: "tab_count",
+      label: "Tabs per profile",
+      type: "number",
+      int: true,
+      gt: 0,
+      when: (r) => tabs(r) && r.tab_placement === "Count",
+    },
+    {
+      key: "tab_spacing",
+      label: "Tab spacing",
       type: "number",
       unit: "mm",
       gt: 0,
-      when: (r) => Number(n("finishing_passes")(r)) > 0,
+      when: (r) => tabs(r) && r.tab_placement === "Spacing",
     },
     {
-      key: "lead",
-      label: "Lead in/out",
+      key: "tab_width",
+      label: "Tab width",
+      type: "number",
+      unit: "mm",
+      gt: 0,
+      when: tabs,
+      hint: "Narrowest width of the bridge; the raised section is this plus the tool diameter.",
+    },
+    { key: "tab_height", label: "Tab height", type: "number", unit: "mm", gt: 0, when: tabs, hint: "Above the floor" },
+    {
+      key: "tab_shape",
+      label: "Tab shape",
       type: "select",
       options: [
-        ["Arc", "Tangent arc (90°)"],
-        ["Line", "Tangent line"],
-        ["None", "None"],
+        ["Rectangular", "Rectangular (step up and down)"],
+        ["Triangular", "Triangular (ramp up and down)"],
+      ],
+      when: tabs,
+    },
+    stayDownField,
+    ...heightFields,
+  ];
+}
+
+function pocketSpecs(): FieldSpec[] {
+  const ramps = (r: RawValues) => r.ramp !== "Plunge";
+  return [
+    { key: "name", label: "Name", type: "text", required: true },
+    toolField(),
+    directionField,
+    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0 },
+    { key: "max_stepdown", label: "Max stepdown", type: "number", unit: "mm", gt: 0 },
+    { key: "stepover", label: "Stepover", type: "number", unit: "mm", gt: 0, hint: "At most the tool diameter" },
+    { key: "stock_to_leave_wall", label: "Wall stock to leave", type: "number", unit: "mm", min: 0 },
+    { key: "stock_to_leave_floor", label: "Floor stock to leave", type: "number", unit: "mm", min: 0 },
+    ...finishingFields,
+    {
+      key: "ramp",
+      label: "Entry",
+      type: "select",
+      options: [
+        ["Helix", "Helix (falls back to zigzag, then plunge)"],
+        ["Zigzag", "Zigzag (falls back to plunge)"],
+        ["Plunge", "Plunge"],
       ],
     },
     {
-      key: "lead_size",
-      label: "Lead radius / length",
+      key: "ramp_size",
+      label: "Helix diameter / zigzag length",
       type: "number",
       unit: "mm",
       gt: 0,
-      when: (r) => r.lead !== "None",
+      when: ramps,
+      hint: "Of the tool center path",
     },
-    { key: "clearance", label: "Clearance above stock", type: "number", unit: "mm", min: 0 },
-    { key: "retract", label: "Retract above stock", type: "number", unit: "mm", min: 0 },
-    { key: "feed_height", label: "Feed height above stock", type: "number", unit: "mm", min: 0 },
+    { key: "ramp_angle", label: "Ramp angle", type: "number", unit: "°", gt: 0, when: ramps },
+    {
+      key: "min_ramp_dia",
+      label: "Smallest ramp",
+      type: "number",
+      unit: "mm",
+      gt: 0,
+      when: ramps,
+      hint: "Helix diameter / zigzag length below which the next fallback is used",
+    },
+    stayDownField,
+    ...leadFields.map((f) => (f.key === "lead" ? { ...f, label: "Finishing lead in/out" } : f)),
+    ...heightFields,
   ];
 }
+
+function drillSpecs(): FieldSpec[] {
+  const pecks = (r: RawValues) => r.cycle !== "Simple";
+  const filter = (r: RawValues) => r.use_filter === true;
+  return [
+    { key: "name", label: "Name", type: "text", required: true },
+    toolField(),
+    { key: "depth", label: "Depth below drawing", type: "number", unit: "mm", gt: 0, hint: "Tool tip depth" },
+    {
+      key: "cycle",
+      label: "Cycle",
+      type: "select",
+      options: [
+        ["Simple", "Simple (one plunge)"],
+        ["Peck", "Peck (full retract)"],
+        ["ChipBreak", "Chip break (short retract)"],
+      ],
+    },
+    { key: "q", label: "Peck depth", type: "number", unit: "mm", gt: 0, when: pecks },
+    {
+      key: "chip_retract",
+      label: "Chip-break retract",
+      type: "number",
+      unit: "mm",
+      gt: 0,
+      when: (r) => r.cycle === "ChipBreak",
+    },
+    { key: "dwell", label: "Dwell at bottom", type: "number", unit: "s", min: 0 },
+    { key: "use_filter", label: "Only holes in a diameter range", type: "checkbox" },
+    { key: "filter_min", label: "Min diameter", type: "number", unit: "mm", min: 0, when: filter },
+    { key: "filter_max", label: "Max diameter", type: "number", unit: "mm", min: 0, when: filter },
+    ...heightFields,
+  ];
+}
+
+function faceSpecs(): FieldSpec[] {
+  return [
+    { key: "name", label: "Name", type: "text", required: true },
+    toolField(),
+    {
+      key: "pattern",
+      label: "Pattern",
+      type: "select",
+      options: [
+        ["Raster", "Raster (zigzag lines)"],
+        ["Spiral", "Spiral (rings outside-in)"],
+      ],
+    },
+    directionField,
+    {
+      key: "depth",
+      label: "Face down to",
+      type: "number",
+      unit: "mm",
+      min: 0,
+      hint: "Below the drawing top; 0 = the drawing top",
+    },
+    { key: "multiple_depths", label: "Multiple depths", type: "checkbox" },
+    {
+      key: "max_stepdown",
+      label: "Max stepdown",
+      type: "number",
+      unit: "mm",
+      gt: 0,
+      when: (r) => r.multiple_depths === true,
+    },
+    { key: "stepover", label: "Stepover", type: "number", unit: "mm", gt: 0, hint: "At most the tool diameter" },
+    {
+      key: "overhang",
+      label: "Overhang",
+      type: "number",
+      unit: "mm",
+      min: 0,
+      hint: "How far the tool center goes past the stock edge; at least the tool radius clears the edges",
+    },
+    { key: "angle", label: "Raster angle", type: "number", unit: "°", when: (r) => r.pattern === "Raster" },
+    ...heightFields,
+  ];
+}
+
+type EditableType = "Contour2D" | "Pocket2D" | "Drill" | "Face";
+
+interface OpKind {
+  title: string;
+  specs(): FieldSpec[];
+  initial(n: number, tool_id: number, refs: number[]): object;
+  toValues(op: Operation): object;
+  build(v: Values, refs: number[], base?: Operation): Operation;
+  limits(op: Operation): string[];
+  /** Note shown above the form about which geometry the op uses. */
+  geometry: "profiles" | "circles" | "none";
+  check?(v: Values): string | null;
+}
+
+function stepoverCheck(v: Values): string | null {
+  const t = S.project.tools.find((x) => x.id === v.tool_id);
+  return t && Number(v.stepover) > t.diameter ? `Stepover must be at most the tool diameter (${round(t.diameter)} mm)` : null;
+}
+
+const OP_KINDS: Record<EditableType, OpKind> = {
+  Contour2D: {
+    title: "2D Contour",
+    specs: contourSpecs,
+    initial: (n, tool, refs) => defaultContourValues(`Contour ${n}`, tool, suggestedSide(refs)),
+    toValues: (op) => contourToValues(op as ContourOp),
+    build: (v, refs, base) => contourFromValues(v as unknown as ContourValues, refs, base as ContourOp | undefined),
+    limits: (op) => contourFormLimitations(op as ContourOp),
+    geometry: "profiles",
+  },
+  Pocket2D: {
+    title: "2D Pocket",
+    specs: pocketSpecs,
+    initial: (n, tool) => defaultPocketValues(`Pocket ${n}`, tool),
+    toValues: (op) => pocketToValues(op as PocketOp),
+    build: (v, refs, base) => pocketFromValues(v as unknown as PocketValues, refs, base as PocketOp | undefined),
+    limits: (op) => pocketFormLimitations(op as PocketOp),
+    geometry: "profiles",
+    check: stepoverCheck,
+  },
+  Drill: {
+    title: "Drill",
+    specs: drillSpecs,
+    initial: (n, tool) => defaultDrillValues(`Drill ${n}`, tool),
+    toValues: (op) => drillToValues(op as DrillOp),
+    build: (v, refs, base) => drillFromValues(v as unknown as DrillValues, refs, base as DrillOp | undefined),
+    limits: (op) => drillFormLimitations(op as DrillOp),
+    geometry: "circles",
+    check: (v) =>
+      v.use_filter === true && Number(v.filter_min) > Number(v.filter_max) ? "Min diameter is above max diameter" : null,
+  },
+  Face: {
+    title: "Face",
+    specs: faceSpecs,
+    initial: (n, tool) => defaultFaceValues(`Face ${n}`, tool),
+    toValues: (op) => faceToValues(op as FaceOp),
+    build: (v, _refs, base) => faceFromValues(v as unknown as FaceValues, base as FaceOp | undefined),
+    limits: (op) => faceFormLimitations(op as FaceOp),
+    geometry: "none",
+    check: stepoverCheck,
+  },
+};
+
+const isEditable = (t: Operation["type"]): t is EditableType => t in OP_KINDS;
 
 /** A profile counts as a hole if a different closed profile encloses its bbox. */
 function looksLikeHole(p: Profile, all: Profile[]): boolean {
@@ -610,9 +917,9 @@ function suggestedSide(refs: number[]): ContourSide {
   return "Outside";
 }
 
-function crossCheckContour(v: ContourValues): string | null {
-  if (!(v.clearance >= v.retract && v.retract >= v.feed_height))
-    return "Heights must satisfy clearance ≥ retract ≥ feed height";
+function crossCheckHeights(v: Values): string | null {
+  const [c, r, f] = [Number(v.clearance), Number(v.retract), Number(v.feed_height)];
+  if (!(c >= r && r >= f)) return "Heights must satisfy clearance ≥ retract ≥ feed height";
   if (!S.project.tools.some((t) => t.id === v.tool_id)) return "Choose a tool";
   return null;
 }
@@ -642,7 +949,7 @@ function renderOps() {
       }),
       button("↑", () => moveOp(i, -1), { disabled: i === 0, title: "Move up" }),
       button("↓", () => moveOp(i, 1), { disabled: i === ops.length - 1, title: "Move down" }),
-      op.type === "Contour2D"
+      isEditable(op.type)
         ? button("Edit", () => {
             S.editingOp = i;
             S.editRefs = [...op.geometry_refs];
@@ -668,65 +975,83 @@ function renderOps() {
   });
 
   const body: (Node | null)[] = [list];
-  if (S.editingOp !== null) body.push(contourEditor(ops));
+  const add = (type: EditableType, label: string) =>
+    button(
+      label,
+      () => {
+        if (!S.project.tools.length) return toast("Add a tool first", "error");
+        S.editingOp = "new";
+        S.newOpType = type;
+        S.editRefs = type === "Face" ? [] : [...S.selection];
+        render();
+      },
+      { primary: ops.length === 0 && type === "Contour2D" },
+    );
+  if (S.editingOp !== null) body.push(opEditor(ops));
   else
     body.push(
       h(
         "div",
         { className: "buttons" },
-        button(
-          "Add 2D Contour…",
-          () => {
-            if (!S.project.tools.length) return toast("Add a tool first", "error");
-            S.editingOp = "new";
-            S.editRefs = [...S.selection];
-            render();
-          },
-          { primary: ops.length === 0 },
-        ),
+        add("Face", "Add Face…"),
+        add("Pocket2D", "Add Pocket…"),
+        add("Drill", "Add Drill…"),
+        add("Contour2D", "Add 2D Contour…"),
       ),
     );
   section("sec-ops", "Operations", ...body);
 }
 
-function contourEditor(ops: Project["setups"][number]["operations"]): HTMLElement {
-  const editing = S.editingOp === "new" ? null : (ops[S.editingOp!] as ContourOp);
+function opDraftKey(): string {
+  return S.editingOp === "new" ? `op:new:${S.newOpType}` : `op:${S.editingOp}`;
+}
+
+function geometryNote(kind: OpKind, refs: number[]): HTMLElement {
+  if (kind.geometry === "none")
+    return h("p", { className: "note", textContent: "Geometry: none needed — faces the stock outline." });
+  const what = kind.geometry === "circles" ? "circles to drill" : "outlines";
+  return h(
+    "p",
+    { className: refs.length ? "note" : "note warn" },
+    refs.length
+      ? `Geometry: ${refs.map((r) => `#${r}`).join(", ")} — click ${what} in the view to change.`
+      : `Geometry: none — click ${what} in the view (Shift/Ctrl adds).`,
+  );
+}
+
+function opEditor(ops: Operation[]): HTMLElement {
+  const editing = S.editingOp === "new" ? null : ops[S.editingOp!];
+  const type = editing && isEditable(editing.type) ? editing.type : S.newOpType;
+  const kind = OP_KINDS[type];
   const host = h("div", { className: "form" });
-  const side = suggestedSide(S.editRefs);
   const n = ops.length + 1;
-  const initial = editing
-    ? contourToValues(editing)
-    : defaultContourValues(`Contour ${n}`, S.project.tools[0]?.id ?? 0, side);
-  const form = draftForm(`op:${S.editingOp}`, host, contourSpecs(), initial);
+  const initial = editing ? kind.toValues(editing) : kind.initial(n, S.project.tools[0]?.id ?? 0, S.editRefs);
+  const key = opDraftKey();
+  const form = draftForm(key, host, kind.specs(), initial);
   const refs = S.editRefs;
-  const limits = editing ? contourFormLimitations(editing) : [];
+  const limits = editing ? kind.limits(editing) : [];
   const save = () => {
     const v = form.read();
     if (!v) return;
-    const vals = { ...(v as unknown as ContourValues), tool_id: Number((v as Values).tool_id) };
-    const err = crossCheckContour(vals);
+    const vals: Values = { ...v, tool_id: Number(v.tool_id) };
+    const err = crossCheckHeights(vals) ?? kind.check?.(vals) ?? null;
     if (err) return toast(err, "error");
-    if (!refs.length) return toast("Select at least one profile (click it in the view)", "error");
-    const op = contourFromValues(vals, refs, editing ?? undefined);
+    if (kind.geometry !== "none" && !refs.length)
+      return toast("Select at least one profile (click it in the view)", "error");
+    const op = kind.build(vals, refs, editing ?? undefined);
     if (editing) ops[S.editingOp as number] = op;
     else ops.push(op);
     S.activeOp = editing ? (S.editingOp as number) : ops.length - 1;
     S.selection = new Set(refs);
-    drafts.delete(`op:${S.editingOp}`);
+    drafts.delete(key);
     S.editingOp = null;
     changed();
   };
   return h(
     "div",
     { className: "editor" },
-    h("h3", { textContent: editing ? `Edit ${editing.name}` : "New 2D Contour" }),
-    h(
-      "p",
-      { className: refs.length ? "note" : "note warn" },
-      refs.length
-        ? `Geometry: ${refs.map((r) => `#${r}`).join(", ")} — click outlines in the view to change.`
-        : "Geometry: none — click outlines in the view (Shift/Ctrl adds).",
-    ),
+    h("h3", { textContent: editing ? `Edit ${editing.name}` : `New ${kind.title}` }),
+    geometryNote(kind, refs),
     limits.length ? h("p", { className: "note warn", textContent: `Saving from this form will reset: ${limits.join("; ")}.` }) : null,
     host,
     h(
@@ -734,7 +1059,7 @@ function contourEditor(ops: Project["setups"][number]["operations"]): HTMLElemen
       { className: "buttons" },
       button(editing ? "Apply" : "Add operation", save, { primary: true }),
       button("Cancel", () => {
-        drafts.delete(`op:${S.editingOp}`);
+        drafts.delete(key);
         S.editingOp = null;
         render();
       }),

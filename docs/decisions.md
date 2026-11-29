@@ -80,6 +80,63 @@ it is identical, which keeps the TypeScript mirror honest against the Rust schem
 - The contour form edits heights as offsets above stock top and depth below the drawing; projects
   using other height references open fine, and the form warns before resetting them.
 - Only 2D Contour can be created/edited in the UI; other operation types in a project are kept
-  untouched (list, enable, reorder, delete only).
+  untouched (list, enable, reorder, delete only). (M3: Pocket, Drill and Face are editable too.)
 - One setup per project in the UI (multiple setups arrive in M5).
 - No undo; closing with unsaved changes is not intercepted in the desktop window.
+
+## D13 — Tab width is the narrowest bridge (M3)
+
+`tabs.width` is the width of material left at the kerf center line. The raised section of the
+tool-center path is therefore `width + tool Ø` long, and at the part edge a tab is that long.
+Tabs are centered at (i + ½)·L/n along each profile; tabs that do not fit are an error, not
+silently dropped. Rectangular tabs step straight up (feed) and down (plunge feed); triangular
+tabs ramp up and down over the raised section.
+
+## D14 — Arc fitting on output (M3)
+
+Clipper returns polygons; offsets are re-fitted into lines + arcs (`geom::fit`) within
+`tol::ARC_FIT_TOL` before linking, so corners come out as G2/G3. An arc needs ≥ 3 source segments,
+monotonic turning, sweep ≤ 180° and radius ≤ `tol::ARC_FIT_MAX_RADIUS`; otherwise lines are kept.
+This changed `m1_plate.nc` (re-blessed).
+
+## D15 — Stay-down only through cleared material (M3)
+
+`stay_down_distance` > 0 lets the linker feed straight to the next entry at depth instead of
+retracting, but only if the link is no longer than that distance, does not go up-then-down, and
+the disk swept by the tool along the link (shrunk by `STAY_DOWN_CLEAR_TOL`) lies inside what this
+op has already cut at or above that Z (uncut area ≤ `STAY_DOWN_AREA_TOL`). Otherwise it retracts.
+
+## D16 — Pocket strategy (M3)
+
+Region = the selected closed profiles combined by nesting parity (pocket, island, pocket…).
+Each connected component is cleared by offset rings stepping in by `stepover`, ordered as a tree
+cut innermost-first so the tool always works outward into a cleared area; neighbouring rings are
+joined by a straight feed when it stays inside the region, otherwise by a new entry. Entry point
+is the spot with the most room. Entry fallback: helix (shrunk down to `min_ramp_dia`) → zigzag
+(halving its length down to the same limit) → plunge, with a warning counting plunges. Finishing
+passes run last, at full depth, with the op's leads. `smoothing` is not implemented (warning).
+
+## D17 — Drill cycles are expanded; IR gains Dwell (M3)
+
+GRBL has no G81/G83, so cycles are expanded: Peck retracts to feed height and plunges back down from
+there at the plunge feed (rapids never go below feed height); Chip-break retracts by `DrillCycle::ChipBreak.retract` (a new
+field — GRBL has no machine parameter for it). `canned_cycles = true` only produces a warning.
+Dwell is a first-class IR segment (`Seg::Dwell`, `MoveKind::Dwell`) posted as `G4 P<seconds>`.
+
+## D18 — Face area and overhang (M3)
+
+Facing covers the stock rectangle grown by `overhang`, measured for the tool center: overhang ≥
+tool radius clears the edges completely. Raster lines are evenly spaced at ≤ stepover with the
+first and last on the area edges; Spiral cuts inward rings then the center line.
+
+## D19 — Validator stepdown per plunge run (M3)
+
+A helix or zigzag is made of many small Ramp moves. Stepdown is now measured per contiguous run
+of Plunge/Ramp moves, from where that run started (the previous run's bottom or the stock top),
+so a ramp counts as one step; moving up never counts.
+
+## D20 — Simulation scope (M3)
+
+`sim::HeightMap` lowers grid columns under flat-bottomed cylinders, exact at cell centers. Drills
+are simulated as flat cylinders (no point). Ball, V-bit and chamfer tools return `Unsupported`
+until M4. M3 uses it in tests only; the viewer animation is M4.

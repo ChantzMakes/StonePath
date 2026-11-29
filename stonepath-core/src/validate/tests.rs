@@ -166,3 +166,69 @@ fn retract_must_be_vertical_and_arcs_consistent() {
             .any(|e| e.contains("radius mismatch"))
     );
 }
+
+#[test]
+fn ramp_pieces_count_as_one_step() {
+    use MoveKind::*;
+    let mut p = plate_project(vec![]);
+    p.tools[0].flute_length = 3.0;
+    let arc = |x: f64, z: f64| Move {
+        kind: Ramp,
+        seg: Seg::Arc {
+            to: P3::new(x, 0.0, z),
+            center: P2::new(1.0, 0.0),
+            cw: false,
+        },
+        feed: Some(150.0),
+    };
+    let tp = Toolpath {
+        tool_id: 1,
+        rpm: 10000.0,
+        op_name: "t".into(),
+        heights: heights(),
+        moves: vec![
+            mv(Rapid, 0.0, 0.0, 10.0, None),
+            mv(Rapid, 0.0, 0.0, 2.0, None),
+            mv(Plunge, 0.0, 0.0, 0.0, Some(100.0)),
+            // Four half-turn helix pieces of 1 mm each: a 4 mm step in total.
+            arc(2.0, -1.0),
+            arc(0.0, -2.0),
+            arc(2.0, -3.0),
+            arc(0.0, -4.0),
+            mv(Retract, 0.0, 0.0, 10.0, None),
+        ],
+    };
+    let issues = validate(&[tp], &p.setups[0], &p.tools);
+    let e = errors(&issues);
+    assert!(
+        e.iter()
+            .any(|m| m.contains("stepdown 4.000 exceeds flute length")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn dwell_must_stay_put() {
+    use MoveKind::*;
+    let dwell = |x: f64, secs: f64| Move {
+        kind: Dwell,
+        seg: Seg::Dwell {
+            at: P3::new(x, 0.0, -2.0),
+            secs,
+        },
+        feed: None,
+    };
+    let mut m = good();
+    m.insert(3, dwell(0.0, 0.5));
+    assert!(errors(&check(m)).is_empty());
+    let mut m = good();
+    m.insert(3, dwell(1.0, 0.5));
+    assert!(
+        errors(&check(m))
+            .iter()
+            .any(|e| e.contains("current position"))
+    );
+    let mut m = good();
+    m.insert(3, dwell(0.0, 0.0));
+    assert!(errors(&check(m)).iter().any(|e| e.contains("> 0")));
+}

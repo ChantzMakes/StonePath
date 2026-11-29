@@ -71,6 +71,38 @@ pub fn offset(rings: &[Ring], delta: f64, join: Join) -> Vec<Ring> {
     from_c2(out)
 }
 
+/// Area swept by a disk of radius `r` moving along each open polyline
+/// (round ends and joins), as normalized rings. A single-point polyline
+/// sweeps a disk.
+pub fn sweep(polylines: &[Vec<P2>], r: f64) -> Vec<Ring> {
+    let paths: c2::Paths64 = polylines
+        .iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let mut q: c2::Path64 = p
+                .iter()
+                .map(|p| c2::Point64::new(tol::to_clipper(p.x), tol::to_clipper(p.y)))
+                .collect();
+            if q.len() == 1 {
+                // Clipper needs two points to make a round-ended stroke.
+                let mut b = q[0];
+                b.x += 1;
+                q.push(b);
+            }
+            q
+        })
+        .collect();
+    let out = c2::inflate_paths_64(
+        &paths,
+        r * tol::CLIPPER_SCALE,
+        c2::JoinType::Round,
+        c2::EndType::Round,
+        tol::MITER_LIMIT,
+        tol::CHORD_TOL * tol::CLIPPER_SCALE,
+    );
+    from_c2(out)
+}
+
 /// Boolean of two ring sets using the non-zero fill rule (correct for
 /// normalized orientation).
 pub fn boolean(op: BoolOp, subject: &[Ring], clip: &[Ring]) -> Vec<Ring> {
@@ -162,6 +194,17 @@ mod tests {
         assert_eq!(holes.len(), 1);
         assert!((signed_area(holes[0]) + 64.0).abs() < 1e-6, "hole 8×8");
         assert!((total_area(&out) - (52.0 * 32.0 - 64.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sweep_of_segment_is_a_stadium() {
+        let s = sweep(&[vec![P2::new(0.0, 0.0), P2::new(10.0, 0.0)]], 2.0);
+        assert_eq!(s.len(), 1);
+        let exact = 10.0 * 4.0 + PI * 4.0;
+        let a = total_area(&s);
+        assert!(a <= exact + 1e-3 && exact - a < 0.05, "{a} vs {exact}");
+        let disk = sweep(&[vec![P2::new(1.0, 1.0)]], 1.0);
+        assert!((total_area(&disk) - PI).abs() < 0.02);
     }
 
     #[test]

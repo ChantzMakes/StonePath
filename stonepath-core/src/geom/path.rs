@@ -89,6 +89,25 @@ pub fn flatten_arc(from: P2, to: P2, center: P2, cw: bool, chord_tol: f64, out: 
     out.push(to);
 }
 
+/// Split one segment starting at `from` at arc length `t` (0 < t < length).
+fn split_seg(from: P2, seg: Seg2, t: f64) -> (Seg2, Seg2) {
+    match seg {
+        Seg2::Line { to } => {
+            let m = from + (to - from).normalized() * t;
+            (Seg2::Line { to: m }, Seg2::Line { to })
+        }
+        Seg2::Arc { to, center, cw } => {
+            let r = from.dist(center);
+            let a = (from - center).angle() + if cw { -t / r } else { t / r };
+            let m = center + P2::from_angle(a) * r;
+            (
+                Seg2::Arc { to: m, center, cw },
+                Seg2::Arc { to, center, cw },
+            )
+        }
+    }
+}
+
 /// A chain of segments. Closed when `end() == start`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Path2 {
@@ -181,6 +200,68 @@ impl Path2 {
         }
     }
 
+    /// Points along the path (start included), arcs chorded at `chord_tol`.
+    pub fn flatten(&self, chord_tol: f64) -> Vec<P2> {
+        let mut out = vec![self.start];
+        for (i, s) in self.segs.iter().enumerate() {
+            match *s {
+                Seg2::Line { to } => out.push(to),
+                Seg2::Arc { to, center, cw } => {
+                    flatten_arc(self.seg_start(i), to, center, cw, chord_tol, &mut out)
+                }
+            }
+        }
+        out
+    }
+
+    /// Split at the given arc lengths (ascending, strictly inside the path).
+    /// Returns `cuts.len() + 1` consecutive pieces.
+    pub fn split_at_lengths(&self, cuts: &[f64]) -> Vec<Path2> {
+        let mut pieces = Vec::with_capacity(cuts.len() + 1);
+        let mut cur = Path2 {
+            start: self.start,
+            segs: Vec::new(),
+        };
+        let mut done = 0.0; // length before the current segment
+        let mut ci = 0;
+        for i in 0..self.segs.len() {
+            let mut from = self.seg_start(i);
+            let mut seg = self.segs[i];
+            let mut seg_start_len = done;
+            let len = seg.length(from);
+            while ci < cuts.len() && cuts[ci] < done + len - tol::POINT_EQ_TOL {
+                let t = cuts[ci] - seg_start_len;
+                if t > tol::POINT_EQ_TOL {
+                    let (a, b) = split_seg(from, seg, t);
+                    cur.segs.push(a);
+                    from = a.end();
+                    seg = b;
+                    seg_start_len = cuts[ci];
+                }
+                let end = cur.end();
+                pieces.push(std::mem::replace(
+                    &mut cur,
+                    Path2 {
+                        start: end,
+                        segs: Vec::new(),
+                    },
+                ));
+                ci += 1;
+            }
+            cur.segs.push(seg);
+            done += len;
+        }
+        pieces.push(cur);
+        while pieces.len() < cuts.len() + 1 {
+            let end = self.end();
+            pieces.push(Path2 {
+                start: end,
+                segs: Vec::new(),
+            });
+        }
+        pieces
+    }
+
     /// Signed area of a closed path (arcs included). Positive = CCW.
     pub fn signed_area(&self) -> f64 {
         let mut a = 0.0;
@@ -252,6 +333,28 @@ mod tests {
         let r = p.reversed();
         assert!(near(r.signed_area(), -PI * 4.0));
         assert_eq!(r.start, p.start);
+    }
+
+    #[test]
+    fn split_at_lengths_keeps_geometry() {
+        let ring = super::super::rect(0.0, 0.0, 4.0, 2.0);
+        let p = Path2::from_ring(&ring);
+        let parts = p.split_at_lengths(&[1.0, 4.0, 5.0]);
+        assert_eq!(parts.len(), 4);
+        let lens: Vec<f64> = parts.iter().map(Path2::length).collect();
+        for (l, e) in lens.iter().zip([1.0, 3.0, 1.0, 7.0]) {
+            assert!(near(*l, e), "{lens:?}");
+        }
+        assert_eq!(parts[1].start, P2::new(1.0, 0.0));
+        assert_eq!(parts[2].start, P2::new(4.0, 0.0));
+        assert_eq!(parts[3].end(), P2::new(0.0, 0.0));
+
+        let c = Path2::circle(P2::new(0.0, 0.0), 1.0, 0.0, false);
+        let parts = c.split_at_lengths(&[PI / 2.0, 3.0 * PI / 2.0]);
+        assert!(parts[1].start.dist(P2::new(0.0, 1.0)) < 1e-12);
+        assert!(near(parts[1].length(), PI));
+        assert!(parts[2].start.dist(P2::new(0.0, -1.0)) < 1e-12);
+        assert!(near(parts[2].length(), PI / 2.0));
     }
 
     #[test]

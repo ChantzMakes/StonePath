@@ -190,10 +190,10 @@ Warnings shown in UI; errors prevent G-code export.
 - [x] Project save/load.
 **Accept:** full M1 flow done in the UI without editing JSON.
 
-### M3 — Pocket, Drill, Face, Tabs, Ramps (weeks 3–4) — [ ]
-- Pocket with islands, helical/zigzag ramps, wall finishing pass.
-- Drill with peck/chip-break; Face op; tabs on Contour.
-- Arc fitting on output; region ordering; stay-down linking.
+### M3 — Pocket, Drill, Face, Tabs, Ramps (weeks 3–4) — [x] done 2026-11-29 (CAMotics check still manual — see TESTLOG.md)
+- [x] Pocket with islands, helical/zigzag ramps, wall finishing pass.
+- [x] Drill with peck/chip-break; Face op; tabs on Contour.
+- [x] Arc fitting on output; region ordering; stay-down linking.
 **Accept:** fixture with pocket + island + 4 holes + outer contour with tabs passes golden + sim checks.
 
 ### M4 — Simulation & tool library (week 5) — [ ]

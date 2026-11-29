@@ -13,12 +13,19 @@ pub enum MoveKind {
     LeadOut,
     /// Vertical move up at rapid.
     Retract,
+    /// Pause in place ([`Seg::Dwell`]).
+    Dwell,
 }
 
 impl MoveKind {
     /// Rapid-traverse moves (no feed rate).
     pub fn is_rapid(self) -> bool {
         matches!(self, MoveKind::Rapid | MoveKind::Retract)
+    }
+
+    /// Moves that engage material at a feed rate.
+    pub fn is_cutting(self) -> bool {
+        !self.is_rapid() && self != MoveKind::Dwell
     }
 }
 
@@ -27,14 +34,25 @@ impl MoveKind {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Seg {
-    Line { to: P3 },
-    Arc { to: P3, center: P2, cw: bool },
+    Line {
+        to: P3,
+    },
+    Arc {
+        to: P3,
+        center: P2,
+        cw: bool,
+    },
+    /// Stay at `at` (the current position) for `secs` seconds.
+    Dwell {
+        at: P3,
+        secs: f64,
+    },
 }
 
 impl Seg {
     pub fn end(&self) -> P3 {
         match *self {
-            Seg::Line { to } | Seg::Arc { to, .. } => to,
+            Seg::Line { to } | Seg::Arc { to, .. } | Seg::Dwell { at: to, .. } => to,
         }
     }
 }
@@ -92,6 +110,7 @@ impl Toolpath {
                             center: c(center),
                             cw,
                         },
+                        Seg::Dwell { at, secs } => Seg::Dwell { at: p(at), secs },
                     },
                     ..*m
                 })

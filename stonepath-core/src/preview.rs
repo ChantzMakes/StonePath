@@ -29,6 +29,8 @@ pub fn toolpath_runs(tp: &Toolpath, chord_tol: f64) -> Vec<PreviewRun> {
         };
         let mut pts = Vec::new();
         match m.seg {
+            // No extent to draw.
+            Seg::Dwell { .. } => continue,
             Seg::Line { .. } => pts.push(to),
             Seg::Arc { center, cw, .. } => {
                 let mut flat = Vec::new();

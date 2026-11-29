@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::{ContourSide, CutDirection, Operation};
+use crate::model::{ContourSide, CutDirection, Operation, TabPlacement, TabShape, Tabs};
 use crate::ops::OpCtx;
 use crate::testutil::*;
 use crate::toolpath::{MoveKind, Seg};
@@ -169,4 +169,113 @@ fn whole_pipeline_validates_clean() {
     let g = crate::generate(&p, 0).unwrap();
     assert!(g.issues.is_empty(), "{:?}", g.issues);
     assert!(g.gcode.is_some());
+}
+
+fn tabs(shape: TabShape) -> Tabs {
+    Tabs {
+        placement: TabPlacement::Count { count: 4 },
+        width: 4.0,
+        height: 2.0,
+        shape,
+    }
+}
+
+/// XY length of feed moves at `z` after the plunge to `after_z`.
+fn raised_length(tp: &Toolpath, after_z: f64, z: f64) -> f64 {
+    let start = tp
+        .moves
+        .iter()
+        .position(|m| m.kind == MoveKind::Plunge && m.seg.end().z == after_z)
+        .unwrap();
+    let mut len = 0.0;
+    for i in start + 1..tp.moves.len() {
+        let (from, m) = (tp.moves[i - 1].seg.end(), &tp.moves[i]);
+        if m.kind == MoveKind::Feed && m.seg.end().z == z && from.z == z {
+            len += match m.seg {
+                Seg::Arc { to, center, cw } => crate::geom::Seg2::Arc {
+                    to: to.xy(),
+                    center,
+                    cw,
+                }
+                .length(from.xy()),
+                _ => from.xy().dist(m.seg.end().xy()),
+            };
+        }
+    }
+    len
+}
+
+#[test]
+fn rectangular_tabs_raise_only_passes_below_tab_top() {
+    let mut op = contour_op(vec![1], ContourSide::Outside, 0.0);
+    op.tabs = Some(tabs(TabShape::Rectangular));
+    let (tp, w) = run(op).unwrap();
+    assert!(w.is_empty(), "{w:?}");
+    // Tab top = floor (-6) + 2 = -4. Four raised runs of width + D = 10 mm.
+    assert!((raised_length(&tp, -6.0, -4.0) - 40.0).abs() < 1e-6);
+    // The -4 pass is not below the tab top, so it is a plain loop.
+    let down_to_floor = tp
+        .moves
+        .iter()
+        .filter(|m| m.kind == MoveKind::Plunge && m.seg.end().z == -6.0)
+        .count();
+    assert_eq!(down_to_floor, 1 + 4, "level plunge + one step down per tab");
+}
+
+#[test]
+fn triangular_tabs_ramp_up_and_down() {
+    let mut op = contour_op(vec![1], ContourSide::Outside, 0.0);
+    op.tabs = Some(Tabs {
+        placement: TabPlacement::Spacing { spacing: 50.0 },
+        ..tabs(TabShape::Triangular)
+    });
+    let (tp, _) = run(op).unwrap();
+    // Loop length 2·(56 + 36) + 6π ≈ 202.8 → 4 tabs, each peaking at -4.
+    let mut z_prev = 0.0;
+    let mut peaks = 0;
+    for m in &tp.moves {
+        let z = m.seg.end().z;
+        if m.kind == MoveKind::Feed && z == -4.0 && z_prev < -4.0 {
+            peaks += 1;
+        }
+        if m.kind == MoveKind::Ramp {
+            assert!(z <= z_prev + 1e-12, "ramps only go down");
+        }
+        z_prev = z;
+    }
+    assert_eq!(peaks, 4);
+    assert!(tp.moves.iter().any(|m| m.kind == MoveKind::Ramp));
+
+    // Four 4 mm tabs (+ Ø6 tool) cannot fit around the Ø4 tool-center loop.
+    let mut op = contour_op(vec![2], ContourSide::Inside, 0.0);
+    op.tabs = Some(tabs(TabShape::Triangular));
+    let err = run(op).unwrap_err();
+    assert!(err.to_string().contains("do not fit"), "{err}");
+}
+
+#[test]
+fn inner_profiles_are_cut_before_outer_ones() {
+    let (tp, _) = run(contour_op(vec![1, 2], ContourSide::Outside, 0.0)).unwrap();
+    let first = feed_moves(&tp)[0].1.seg.end().xy();
+    assert!(
+        (first.dist(P2::new(25.0, 15.0)) - 8.0).abs() < 1e-6,
+        "hole first: {first:?}"
+    );
+}
+
+#[test]
+fn closed_loop_stays_down_between_levels() {
+    let mut op = contour_op(vec![2], ContourSide::Inside, 0.0);
+    let retracts = |op: &ContourOp| {
+        run(op.clone())
+            .unwrap()
+            .0
+            .moves
+            .iter()
+            .filter(|m| m.kind == MoveKind::Retract)
+            .count()
+    };
+    assert_eq!(retracts(&op), 3);
+    op.common.linking.stay_down_distance = 5.0;
+    assert_eq!(retracts(&op), 1);
 }

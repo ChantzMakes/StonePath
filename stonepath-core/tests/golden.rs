@@ -50,13 +50,28 @@ fn m1_plate() {
     golden("m1_plate");
 }
 
-/// The fixture's geometry is exactly what the importer makes of the DXF.
 #[test]
-fn m1_plate_dxf_matches_fixture_geometry() {
-    let json = std::fs::read_to_string(dir("fixtures").join("m1_plate.stonepath.json")).unwrap();
+fn m3_part() {
+    golden("m3_part");
+}
+
+/// Each fixture's geometry is exactly what the importer makes of its DXF.
+fn dxf_matches_fixture_geometry(name: &str) {
+    let json =
+        std::fs::read_to_string(dir("fixtures").join(format!("{name}.stonepath.json"))).unwrap();
     let project = project_from_json(&json).unwrap();
-    let dxf = std::fs::read(dir("fixtures").join("m1_plate.dxf")).unwrap();
+    let dxf = std::fs::read(dir("fixtures").join(format!("{name}.dxf"))).unwrap();
     let r = import_dxf(&dxf, &ImportOptions::default()).unwrap();
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     assert_eq!(r.profiles, project.geometry);
+}
+
+#[test]
+fn m1_plate_dxf_matches_fixture_geometry() {
+    dxf_matches_fixture_geometry("m1_plate");
+}
+
+#[test]
+fn m3_part_dxf_matches_fixture_geometry() {
+    dxf_matches_fixture_geometry("m3_part");
 }

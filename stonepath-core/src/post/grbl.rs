@@ -250,6 +250,10 @@ impl Post for Grbl {
                     (false, Seg::Arc { to, center, cw }) => {
                         e.arc(to, center, cw, feed_of(m.feed)?)?
                     }
+                    // G4 is non-modal: motion mode and position are unchanged.
+                    (false, Seg::Dwell { secs, .. }) => {
+                        e.line(&format!("G4 P{}", fmt_trim(secs, 3)))
+                    }
                 }
             }
         }

@@ -120,20 +120,54 @@ export interface OpCommon {
 
 export type ContourSide = "Inside" | "Outside" | "Left" | "Right" | "On";
 
+export type TabPlacement = { type: "Count"; count: number } | { type: "Spacing"; spacing: number };
+export type TabShape = "Rectangular" | "Triangular";
+export interface Tabs {
+  placement: TabPlacement;
+  width: number;
+  height: number;
+  shape: TabShape;
+}
+
 export interface ContourOp extends OpCommon {
   type: "Contour2D";
   side: ContourSide;
-  tabs: unknown | null;
+  tabs: Tabs | null;
   multiple_depths: boolean;
+}
+
+export interface PocketOp extends OpCommon {
+  type: "Pocket2D";
+  smoothing: boolean;
+  min_ramp_dia: number;
+}
+
+export type DrillCycle = { type: "Simple" } | { type: "Peck"; q: number } | { type: "ChipBreak"; q: number; retract: number };
+
+export interface DrillOp extends OpCommon {
+  type: "Drill";
+  diameter_filter: { min: number; max: number } | null;
+  cycle: DrillCycle;
+  dwell: number;
+  canned_cycles: boolean;
+}
+
+export type FacePattern = "Raster" | "Spiral";
+
+export interface FaceOp extends OpCommon {
+  type: "Face";
+  pattern: FacePattern;
+  overhang: number;
+  angle: number;
 }
 
 /** Operations the UI cannot edit yet are kept as-is (round-tripped untouched). */
 export interface OtherOp extends OpCommon {
-  type: "Face" | "Pocket2D" | "Drill" | "Bore" | "Slot" | "Trace" | "Engrave" | "Chamfer2D" | "Adaptive2D";
+  type: "Bore" | "Slot" | "Trace" | "Engrave" | "Chamfer2D" | "Adaptive2D";
   [k: string]: unknown;
 }
 
-export type Operation = ContourOp | OtherOp;
+export type Operation = ContourOp | PocketOp | DrillOp | FaceOp | OtherOp;
 
 export interface Project {
   format_version: number;
@@ -145,8 +179,9 @@ export interface Project {
 
 // ------------------------------------------------- backend response types ----
 
-export type MoveKind = "Rapid" | "Feed" | "Plunge" | "Ramp" | "LeadIn" | "LeadOut" | "Retract";
-export const MOVE_KINDS: MoveKind[] = ["Rapid", "Retract", "Plunge", "Ramp", "LeadIn", "Feed", "LeadOut"];
+export type MoveKind = "Rapid" | "Feed" | "Plunge" | "Ramp" | "LeadIn" | "LeadOut" | "Retract" | "Dwell";
+/** Kinds drawn in the preview (dwells have no extent). */
+export const MOVE_KINDS: Exclude<MoveKind, "Dwell">[] = ["Rapid", "Retract", "Plunge", "Ramp", "LeadIn", "Feed", "LeadOut"];
 
 export interface PreviewRun {
   kind: MoveKind;
@@ -258,9 +293,15 @@ export function isClosed(p: Profile): boolean {
 // Forms work on flat value records; these turn them into model objects and
 // back. Kept pure so tests can check they produce exactly the Rust schema.
 
+/** Tool kinds the tool form can create. */
+export type ToolKindName = "FlatEndmill" | "BallEndmill" | "Drill";
+
 export interface ToolValues {
   number: number;
   name: string;
+  kind: ToolKindName;
+  /** Drills only. */
+  point_angle: number;
   diameter: number;
   flute_length: number;
   stickout: number;
@@ -270,12 +311,15 @@ export interface ToolValues {
   ramp: number;
 }
 
-export function toolFromValues(id: number, v: ToolValues): Tool {
+export function toolFromValues(id: number, v: ToolValues, base?: Tool): Tool {
+  const prev = base?.kind.type === "Drill" ? base.kind.point_angle : 0;
+  const kind: ToolKind =
+    v.kind === "Drill" ? { type: "Drill", point_angle: known(v.point_angle, prev) } : { type: v.kind };
   return {
     id,
     number: v.number,
     name: v.name,
-    kind: { type: "FlatEndmill" },
+    kind,
     diameter: v.diameter,
     flute_length: v.flute_length,
     stickout: v.stickout,
@@ -287,6 +331,8 @@ export function toolToValues(t: Tool): ToolValues {
   return {
     number: t.number,
     name: t.name,
+    kind: t.kind.type === "Drill" || t.kind.type === "BallEndmill" ? t.kind.type : "FlatEndmill",
+    point_angle: t.kind.type === "Drill" ? t.kind.point_angle : NaN,
     diameter: t.diameter,
     flute_length: t.flute_length,
     stickout: t.stickout,
@@ -339,13 +385,13 @@ const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
 export type LeadType = "None" | "Arc" | "Line";
 
-export interface ContourValues {
+export type TabPlacementName = "Count" | "Spacing";
+
+export interface ContourValues extends HeightValues {
   name: string;
   tool_id: number;
   side: ContourSide;
   direction: CutDirection;
-  /** Cut depth below the model top, positive down. */
-  depth: number;
   multiple_depths: boolean;
   max_stepdown: number;
   stock_to_leave_wall: number;
@@ -355,31 +401,52 @@ export interface ContourValues {
   lead: LeadType;
   /** Arc radius or line length; used for both lead-in and lead-out. */
   lead_size: number;
+  tabs: boolean;
+  tab_placement: TabPlacementName;
+  tab_count: number;
+  tab_spacing: number;
+  tab_width: number;
+  tab_height: number;
+  tab_shape: TabShape;
+  stay_down_distance: number;
+}
+
+function tabsFromValues(v: ContourValues, base: Tabs | null): Tabs | null {
+  if (!v.tabs) return null;
+  const p = base?.placement;
+  const placement: TabPlacement =
+    v.tab_placement === "Count"
+      ? { type: "Count", count: known(v.tab_count, p?.type === "Count" ? p.count : 0) }
+      : { type: "Spacing", spacing: known(v.tab_spacing, p?.type === "Spacing" ? p.spacing : 0) };
+  return {
+    placement,
+    width: known(v.tab_width, base?.width),
+    height: known(v.tab_height, base?.height),
+    shape: v.tab_shape,
+  };
+}
+
+/** Hidden form fields come back as NaN (JSON would turn them into null);
+ *  keep the previous value, else 0. */
+export const known = (v: number, prev = 0) => (Number.isNaN(v) ? prev : v);
+
+/** Heights every operation form edits: offsets above the stock top, and a
+ *  depth below the drawing (model top). */
+export interface HeightValues {
+  /** Cut depth below the model top, positive down. */
+  depth: number;
   clearance: number;
   retract: number;
   feed_height: number;
 }
 
-/** Hidden form fields come back as NaN (JSON would turn them into null);
- *  keep the previous value, else 0. */
-const known = (v: number, prev = 0) => (Number.isNaN(v) ? prev : v);
+/** Fusion-like rapid heights above the stock top; depth left to the user. */
+export const DEFAULT_HEIGHTS: Omit<HeightValues, "depth"> = { clearance: 10, retract: 5, feed_height: 2 };
 
-function leadOf(t: LeadType, size: number): Lead {
-  switch (t) {
-    case "None":
-      return { type: "None" };
-    case "Arc":
-      return { type: "Arc", radius: size, sweep: 90 };
-    case "Line":
-      return { type: "Line", len: size };
-  }
-}
-
-/** Build a contour op. `base` keeps fields the form does not show (tabs,
- *  ramp, stepover, enabled, custom height references) when editing. */
-export function contourFromValues(v: ContourValues, geometry_refs: number[], base?: ContourOp): ContourOp {
+/** Heights from form values; base keeps the top reference when editing. */
+export function heightsFromValues(v: HeightValues, base?: Heights): Heights {
   const h: Heights = base
-    ? structuredClone(base.heights)
+    ? structuredClone(base)
     : {
         clearance: { from: "StockTop", offset: 0 },
         retract: { from: "StockTop", offset: 0 },
@@ -391,9 +458,58 @@ export function contourFromValues(v: ContourValues, geometry_refs: number[], bas
   h.retract = { from: "StockTop", offset: v.retract };
   h.feed = { from: "StockTop", offset: v.feed_height };
   h.bottom = { from: "ModelTop", offset: v.depth === 0 ? 0 : -v.depth };
+  return h;
+}
+
+export function heightsToValues(h: Heights): HeightValues {
+  return {
+    depth: h.bottom.offset === 0 ? 0 : -h.bottom.offset,
+    clearance: h.clearance.offset,
+    retract: h.retract.offset,
+    feed_height: h.feed.offset,
+  };
+}
+
+/** Height references the forms cannot show faithfully. */
+export function heightLimitations(h: Heights): string[] {
+  const out: string[] = [];
+  for (const k of ["clearance", "retract", "feed", "top"] as const) {
+    if (h[k].from !== "StockTop") out.push(`${k} height is measured from ${h[k].from}`);
+  }
+  if (h.top.offset !== 0) out.push("top height has an offset");
+  if (h.bottom.from !== "ModelTop") out.push(`bottom height is measured from ${h.bottom.from}`);
+  return out;
+}
+
+/** Lead settings the forms cannot show (they use one lead for in and out). */
+export function leadLimitations(l: Linking): string[] {
+  const out: string[] = [];
+  if (JSON.stringify(l.lead_in) !== JSON.stringify(l.lead_out)) out.push("lead-in and lead-out differ");
+  if (l.lead_in.type === "Arc" && l.lead_in.sweep !== 90) out.push("lead arc sweep is not 90°");
+  return out;
+}
+
+export function leadSize(l: Lead): number {
+  return l.type === "Arc" ? l.radius : l.type === "Line" ? l.len : 0;
+}
+
+export function leadOf(t: LeadType, size: number): Lead {
+  switch (t) {
+    case "None":
+      return { type: "None" };
+    case "Arc":
+      return { type: "Arc", radius: size, sweep: 90 };
+    case "Line":
+      return { type: "Line", len: size };
+  }
+}
+
+/** Build a contour op. base keeps fields the form does not show (ramp,
+ *  stepover, enabled, custom height references) when editing. */
+export function contourFromValues(v: ContourValues, geometry_refs: number[], base?: ContourOp): ContourOp {
+  const h = heightsFromValues(v, base?.heights);
   const prevLead = base?.linking.lead_in;
-  const prevSize = prevLead?.type === "Arc" ? prevLead.radius : prevLead?.type === "Line" ? prevLead.len : 0;
-  const lead = leadOf(v.lead, known(v.lead_size, prevSize));
+  const lead = leadOf(v.lead, known(v.lead_size, prevLead ? leadSize(prevLead) : 0));
   return {
     type: "Contour2D",
     name: v.name,
@@ -413,24 +529,24 @@ export function contourFromValues(v: ContourValues, geometry_refs: number[], bas
       lead_in: lead,
       lead_out: structuredClone(lead),
       ramp: base?.linking.ramp ?? { type: "Plunge" },
-      stay_down_distance: base?.linking.stay_down_distance ?? 0,
+      stay_down_distance: known(v.stay_down_distance, base?.linking.stay_down_distance),
     },
     geometry_refs: [...geometry_refs],
     side: v.side,
-    tabs: base?.tabs ?? null,
+    tabs: tabsFromValues(v, base?.tabs ?? null),
     multiple_depths: v.multiple_depths,
   };
 }
 
 export function contourToValues(op: ContourOp): ContourValues {
   const l = op.linking.lead_in;
-  const h = op.heights;
+  const t = op.tabs;
   return {
+    ...heightsToValues(op.heights),
     name: op.name,
     tool_id: op.tool_id,
     side: op.side,
     direction: op.passes.direction,
-    depth: h.bottom.offset === 0 ? 0 : -h.bottom.offset,
     multiple_depths: op.multiple_depths,
     max_stepdown: op.passes.max_stepdown,
     stock_to_leave_wall: op.passes.stock_to_leave_wall,
@@ -438,26 +554,21 @@ export function contourToValues(op: ContourOp): ContourValues {
     finishing_passes: op.passes.finishing_passes,
     finishing_stepover: op.passes.finishing_stepover,
     lead: l.type,
-    lead_size: l.type === "Arc" ? l.radius : l.type === "Line" ? l.len : 0,
-    clearance: h.clearance.offset,
-    retract: h.retract.offset,
-    feed_height: h.feed.offset,
+    lead_size: leadSize(l),
+    tabs: t !== null,
+    tab_placement: t?.placement.type ?? "Count",
+    tab_count: t?.placement.type === "Count" ? t.placement.count : NaN,
+    tab_spacing: t?.placement.type === "Spacing" ? t.placement.spacing : NaN,
+    tab_width: t?.width ?? NaN,
+    tab_height: t?.height ?? NaN,
+    tab_shape: t?.shape ?? "Rectangular",
+    stay_down_distance: op.linking.stay_down_distance,
   };
 }
 
-/** Height references the contour form cannot show faithfully. */
+/** Settings the contour form cannot show faithfully. */
 export function contourFormLimitations(op: ContourOp): string[] {
-  const out: string[] = [];
-  const h = op.heights;
-  for (const k of ["clearance", "retract", "feed", "top"] as const) {
-    if (h[k].from !== "StockTop") out.push(`${k} height is measured from ${h[k].from}`);
-  }
-  if (h.top.offset !== 0) out.push("top height has an offset");
-  if (h.bottom.from !== "ModelTop") out.push(`bottom height is measured from ${h.bottom.from}`);
-  const a = JSON.stringify(op.linking.lead_in);
-  if (a !== JSON.stringify(op.linking.lead_out)) out.push("lead-in and lead-out differ");
-  if (op.linking.lead_in.type === "Arc" && op.linking.lead_in.sweep !== 90) out.push("lead arc sweep is not 90°");
-  return out;
+  return [...heightLimitations(op.heights), ...leadLimitations(op.linking)];
 }
 
 /** Defaults offered for a new contour: Fusion-like heights; depth and
@@ -477,9 +588,15 @@ export function defaultContourValues(name: string, tool_id: number, side: Contou
     finishing_stepover: 0,
     lead: "Arc",
     lead_size: NaN,
-    clearance: 10,
-    retract: 5,
-    feed_height: 2,
+    tabs: false,
+    tab_placement: "Count",
+    tab_count: NaN,
+    tab_spacing: NaN,
+    tab_width: NaN,
+    tab_height: NaN,
+    tab_shape: "Rectangular",
+    stay_down_distance: 0,
+    ...DEFAULT_HEIGHTS,
   };
 }
 

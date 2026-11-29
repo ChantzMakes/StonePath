@@ -7,11 +7,15 @@
 //! - Normalized orientation: outer boundaries CCW (positive area), holes CW.
 
 mod clip;
+mod fit;
 mod path;
+mod region;
 pub mod tol;
 
-pub use clip::{BoolOp, Join, boolean, offset};
+pub use clip::{BoolOp, Join, boolean, offset, sweep};
+pub use fit::{fit_polyline, fit_ring};
 pub use path::*;
+pub use region::*;
 
 use serde::{Deserialize, Serialize};
 
@@ -112,6 +116,10 @@ impl P3 {
     pub fn xy(self) -> P2 {
         P2::new(self.x, self.y)
     }
+
+    pub fn dist3(self, o: P3) -> f64 {
+        ((self.x - o.x).powi(2) + (self.y - o.y).powi(2) + (self.z - o.z).powi(2)).sqrt()
+    }
 }
 
 /// Closed polygon; closing edge implicit.
@@ -148,6 +156,11 @@ pub fn point_in_ring(p: P2, ring: &[P2]) -> bool {
         j = i;
     }
     inside
+}
+
+/// Total signed area of a ring set (holes subtract).
+pub fn region_area(rings: &[Ring]) -> f64 {
+    rings.iter().map(|r| signed_area(r)).sum()
 }
 
 /// Axis-aligned bounding box.

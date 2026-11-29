@@ -4,6 +4,11 @@ External and physical checks (plan §9). Newest first.
 
 | Date | Milestone | File | Check | Result |
 |---|---|---|---|---|
+| 2026-11-29 | M3 | `stonepath-core/tests/golden/m3_part.nc` | Golden match + height-map sim: pocket floor at −4 and island intact, 4 Ø5 holes through, outline kerf to −10 except four 4 mm tabs at −8, nothing cut outside the frame | Pass |
+| 2026-11-29 | M3 | app (browser dev mode) | Open M3 fixture, edit Pocket (entry select hides ramp fields), apply unchanged → 440 lines = golden; new Drill/Face forms; tool form shows point angle for drills | Pass |
+| 2026-11-29 | M3 | `stonepath-core/tests/golden/m1_plate.nc` | Re-blessed: corners now G2 arcs, final retract straight to clearance; reviewed by hand | Pass |
+| — | M3 | `stonepath-core/tests/golden/m3_part.nc` | Open in CAMotics / NC Viewer | **Pending — manual** |
+| — | M3 | m3_part | Air cut | Pending |
 | 2026-11-28 | M2 | app (browser dev mode) | Full M1 flow in the UI: import `m1_plate.dxf`, setup, tool, two contours (hole picked by clicking in the view), generate, export → exported `.nc` identical to golden; saved project identical to the M1 fixture; reopened project regenerates golden; stickout 3 mm → errors listed, export disabled | Pass |
 | 2026-11-28 | M2 | app (desktop, debug build) | Window opens; UI boots from embedded assets; real IPC `generate`/`outlines` match golden; window title tracks project | Pass |
 | — | M2 | app (desktop) | Native file dialogs: Import DXF, Open, Save, Save as, Export | **Pending — manual** |
