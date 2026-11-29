@@ -1,10 +1,19 @@
 //! Operations: each turns an operation definition + geometry into a
 //! [`Toolpath`] in model coordinates.
 
+pub mod bore;
+pub mod chamfer;
 pub mod contour;
 pub mod drill;
+pub mod engrave;
 pub mod face;
 pub mod pocket;
+mod shared;
+pub mod slot;
+pub mod trace;
+
+#[cfg(test)]
+mod m5_tests;
 
 use crate::model::{HeightFrom, HeightRef, Heights, Operation, Project, Setup};
 use crate::toolpath::{ResolvedHeights, Toolpath};
@@ -95,6 +104,11 @@ pub fn generate_op(
         Operation::Pocket2D(o) => pocket::pocket(ctx, o, warnings),
         Operation::Drill(o) => drill::drill(ctx, o, warnings),
         Operation::Face(o) => face::face(ctx, o, warnings),
+        Operation::Bore(o) => bore::bore(ctx, o, warnings),
+        Operation::Slot(o) => slot::slot(ctx, o, warnings),
+        Operation::Trace(o) => trace::trace(ctx, o, warnings),
+        Operation::Engrave(o) => engrave::engrave(ctx, o, warnings),
+        Operation::Chamfer2D(o) => chamfer::chamfer(ctx, o, warnings),
         other => Err(OpError::Unsupported(format!(
             "{} operations are not implemented yet",
             op_type_name(other)

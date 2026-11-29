@@ -55,12 +55,42 @@ fn m3_part() {
     golden("m3_part");
 }
 
+#[test]
+fn m5_bore() {
+    golden("m5_bore");
+}
+
+#[test]
+fn m5_slot() {
+    golden("m5_slot");
+}
+
+#[test]
+fn m5_trace() {
+    golden("m5_trace");
+}
+
+#[test]
+fn m5_engrave() {
+    golden("m5_engrave");
+}
+
+#[test]
+fn m5_chamfer() {
+    golden("m5_chamfer");
+}
+
+#[test]
+fn m5_rest() {
+    golden("m5_rest");
+}
+
 /// Each fixture's geometry is exactly what the importer makes of its DXF.
-fn dxf_matches_fixture_geometry(name: &str) {
+fn dxf_matches_fixture_geometry(name: &str, dxf: &str) {
     let json =
         std::fs::read_to_string(dir("fixtures").join(format!("{name}.stonepath.json"))).unwrap();
     let project = project_from_json(&json).unwrap();
-    let dxf = std::fs::read(dir("fixtures").join(format!("{name}.dxf"))).unwrap();
+    let dxf = std::fs::read(dir("fixtures").join(format!("{dxf}.dxf"))).unwrap();
     let r = import_dxf(&dxf, &ImportOptions::default()).unwrap();
     assert!(r.warnings.is_empty(), "{:?}", r.warnings);
     assert_eq!(r.profiles, project.geometry);
@@ -68,10 +98,17 @@ fn dxf_matches_fixture_geometry(name: &str) {
 
 #[test]
 fn m1_plate_dxf_matches_fixture_geometry() {
-    dxf_matches_fixture_geometry("m1_plate");
+    dxf_matches_fixture_geometry("m1_plate", "m1_plate");
 }
 
 #[test]
 fn m3_part_dxf_matches_fixture_geometry() {
-    dxf_matches_fixture_geometry("m3_part");
+    dxf_matches_fixture_geometry("m3_part", "m3_part");
+}
+
+#[test]
+fn m5_fixtures_match_the_m5_dxf() {
+    for op in ["bore", "slot", "trace", "engrave", "chamfer", "rest"] {
+        dxf_matches_fixture_geometry(&format!("m5_{op}"), "m5_part");
+    }
 }

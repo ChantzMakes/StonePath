@@ -1,4 +1,5 @@
-// Form values ↔ model for Pocket, Drill and Face (Contour lives in model.ts).
+// Form values ↔ model for Pocket, Drill, Face and the M5 ops (Bore, Slot,
+// Trace, Engrave, 2D Chamfer); Contour lives in model.ts.
 // Pure, like the contour converters, so tests can pin them to the Rust schema.
 
 import {
@@ -10,15 +11,24 @@ import {
   leadLimitations,
   leadOf,
   leadSize,
+  type BoreOp,
+  type ChamferOp,
   type CutDirection,
   type DrillCycle,
   type DrillOp,
+  type EngraveOp,
+  type EngraveTarget,
   type FaceOp,
   type FacePattern,
   type HeightValues,
+  type Heights,
   type LeadType,
+  type Linking,
+  type Passes,
   type PocketOp,
   type Ramp,
+  type SlotOp,
+  type TraceOp,
 } from "./model";
 
 // ---------------------------------------------------------------- pocket ----
@@ -45,6 +55,8 @@ export interface PocketValues extends HeightValues {
   /** Leads of the finishing passes. */
   lead: LeadType;
   lead_size: number;
+  /** Only cut what earlier pockets in the setup left. */
+  rest_machining: boolean;
 }
 
 function rampOf(v: { ramp: RampType; ramp_size: number; ramp_angle: number }, base?: Ramp): Ramp {
@@ -89,6 +101,8 @@ export function pocketFromValues(v: PocketValues, geometry_refs: number[], base?
     geometry_refs: [...geometry_refs],
     smoothing: base?.smoothing ?? false,
     min_ramp_dia: known(v.min_ramp_dia, base?.min_ramp_dia),
+    // Rust leaves the field out when false; so do we.
+    ...(v.rest_machining ? { rest_machining: true } : {}),
   };
 }
 
@@ -113,6 +127,7 @@ export function pocketToValues(op: PocketOp): PocketValues {
     stay_down_distance: op.linking.stay_down_distance,
     lead: op.linking.lead_in.type,
     lead_size: leadSize(op.linking.lead_in),
+    rest_machining: op.rest_machining ?? false,
   };
 }
 
@@ -136,6 +151,7 @@ export function defaultPocketValues(name: string, tool_id: number): PocketValues
     stay_down_distance: 0,
     lead: "None",
     lead_size: NaN,
+    rest_machining: false,
     ...DEFAULT_HEIGHTS,
   };
 }
@@ -313,4 +329,262 @@ export function defaultFaceValues(name: string, tool_id: number): FaceValues {
 
 export function faceFormLimitations(op: FaceOp): string[] {
   return heightLimitations(op.heights);
+}
+
+// ------------------------------------------------------------ M5 shared ----
+
+const NO_PASSES: Passes = {
+  max_stepdown: 0,
+  stepover: 0,
+  stock_to_leave_wall: 0,
+  stock_to_leave_floor: 0,
+  finishing_passes: 0,
+  finishing_stepover: 0,
+  direction: "Climb",
+};
+
+/** These ops plunge and cut on (or helix along) the geometry: no leads or
+ *  ramps. Editing keeps whatever linking an op already had. */
+const plainLinking = (base?: { linking: Linking }): Linking =>
+  base
+    ? structuredClone(base.linking)
+    : { lead_in: { type: "None" }, lead_out: { type: "None" }, ramp: { type: "Plunge" }, stay_down_distance: 0 };
+
+/** Fields the M5 forms share. */
+interface OpBase {
+  name: string;
+  tool_id: number;
+}
+
+function commonOf(v: OpBase, base: { enabled: boolean } | undefined, refs: number[]) {
+  return { name: v.name, tool_id: v.tool_id, enabled: base?.enabled ?? true, geometry_refs: [...refs] };
+}
+
+/** Engrave and Chamfer take their depth from the tool and settings, not the
+ *  bottom height; it is stored as 0 below the drawing (unused). */
+type RapidHeights = Omit<HeightValues, "depth">;
+
+// ------------------------------------------------------------------ bore ----
+
+export interface BoreValues extends HeightValues, OpBase {
+  direction: CutDirection;
+  pitch: number;
+  finishing_pass: boolean;
+  finishing_stepover: number;
+  stock_to_leave_wall: number;
+  stock_to_leave_floor: number;
+}
+
+export function boreFromValues(v: BoreValues, refs: number[], base?: BoreOp): BoreOp {
+  const b = base?.passes ?? NO_PASSES;
+  return {
+    type: "Bore",
+    ...commonOf(v, base, refs),
+    heights: heightsFromValues(v, base?.heights),
+    passes: {
+      ...structuredClone(b),
+      stock_to_leave_wall: v.stock_to_leave_wall,
+      stock_to_leave_floor: v.stock_to_leave_floor,
+      finishing_stepover: known(v.finishing_stepover, b.finishing_stepover),
+      direction: v.direction,
+    },
+    linking: plainLinking(base),
+    pitch: v.pitch,
+    finishing_pass: v.finishing_pass,
+  };
+}
+
+export function boreToValues(op: BoreOp): BoreValues {
+  return {
+    ...heightsToValues(op.heights),
+    name: op.name,
+    tool_id: op.tool_id,
+    direction: op.passes.direction,
+    pitch: op.pitch,
+    finishing_pass: op.finishing_pass,
+    finishing_stepover: op.finishing_pass ? op.passes.finishing_stepover : NaN,
+    stock_to_leave_wall: op.passes.stock_to_leave_wall,
+    stock_to_leave_floor: op.passes.stock_to_leave_floor,
+  };
+}
+
+export function defaultBoreValues(name: string, tool_id: number): BoreValues {
+  return {
+    name,
+    tool_id,
+    direction: "Climb",
+    depth: NaN,
+    pitch: NaN,
+    finishing_pass: false,
+    finishing_stepover: NaN,
+    stock_to_leave_wall: 0,
+    stock_to_leave_floor: 0,
+    ...DEFAULT_HEIGHTS,
+  };
+}
+
+// ----------------------------------------------------------- slot, trace ----
+
+/** Slot and Trace: tool center on the line, optional step-down. */
+export interface PathValues extends HeightValues, OpBase {
+  multiple_depths: boolean;
+  max_stepdown: number;
+  stock_to_leave_floor: number;
+}
+
+function pathPasses(v: { multiple_depths: boolean; max_stepdown: number }, base?: Passes): Passes {
+  const b = base ?? NO_PASSES;
+  return {
+    ...structuredClone(b),
+    max_stepdown: v.multiple_depths ? known(v.max_stepdown, b.max_stepdown) : 0,
+  };
+}
+
+function pathOp<T extends "Slot" | "Trace">(type: T, v: PathValues, refs: number[], base?: SlotOp | TraceOp) {
+  return {
+    type,
+    ...commonOf(v, base, refs),
+    heights: heightsFromValues(v, base?.heights),
+    passes: { ...pathPasses(v, base?.passes), stock_to_leave_floor: v.stock_to_leave_floor },
+    linking: plainLinking(base),
+  };
+}
+
+export const slotFromValues = (v: PathValues, refs: number[], base?: SlotOp): SlotOp => pathOp("Slot", v, refs, base);
+export const traceFromValues = (v: PathValues, refs: number[], base?: TraceOp): TraceOp =>
+  pathOp("Trace", v, refs, base);
+
+export function pathToValues(op: SlotOp | TraceOp): PathValues {
+  const sd = op.passes.max_stepdown;
+  return {
+    ...heightsToValues(op.heights),
+    name: op.name,
+    tool_id: op.tool_id,
+    multiple_depths: sd > 0,
+    max_stepdown: sd > 0 ? sd : NaN,
+    stock_to_leave_floor: op.passes.stock_to_leave_floor,
+  };
+}
+
+export function defaultPathValues(name: string, tool_id: number): PathValues {
+  return {
+    name,
+    tool_id,
+    depth: NaN,
+    multiple_depths: false,
+    max_stepdown: NaN,
+    stock_to_leave_floor: 0,
+    ...DEFAULT_HEIGHTS,
+  };
+}
+
+// --------------------------------------------------------------- engrave ----
+
+export interface EngraveValues extends RapidHeights, OpBase {
+  target: EngraveTarget["type"];
+  /** Cut width at the surface (Width target). */
+  width: number;
+  /** Tip depth below the drawing (Depth target). */
+  engrave_depth: number;
+  multiple_depths: boolean;
+  max_stepdown: number;
+}
+
+export function engraveFromValues(v: EngraveValues, refs: number[], base?: EngraveOp): EngraveOp {
+  const t = base?.target;
+  const target: EngraveTarget =
+    v.target === "Width"
+      ? { type: "Width", width: known(v.width, t?.type === "Width" ? t.width : 0) }
+      : { type: "Depth", depth: known(v.engrave_depth, t?.type === "Depth" ? t.depth : 0) };
+  return {
+    type: "Engrave",
+    ...commonOf(v, base, refs),
+    heights: heightsFromValues({ ...v, depth: 0 }, base?.heights),
+    passes: pathPasses(v, base?.passes),
+    linking: plainLinking(base),
+    target,
+  };
+}
+
+export function engraveToValues(op: EngraveOp): EngraveValues {
+  const { clearance, retract, feed_height } = heightsToValues(op.heights);
+  const t = op.target;
+  const sd = op.passes.max_stepdown;
+  return {
+    clearance,
+    retract,
+    feed_height,
+    name: op.name,
+    tool_id: op.tool_id,
+    target: t.type,
+    width: t.type === "Width" ? t.width : NaN,
+    engrave_depth: t.type === "Depth" ? t.depth : NaN,
+    multiple_depths: sd > 0,
+    max_stepdown: sd > 0 ? sd : NaN,
+  };
+}
+
+export function defaultEngraveValues(name: string, tool_id: number): EngraveValues {
+  return {
+    name,
+    tool_id,
+    target: "Width",
+    width: NaN,
+    engrave_depth: NaN,
+    multiple_depths: false,
+    max_stepdown: NaN,
+    ...DEFAULT_HEIGHTS,
+  };
+}
+
+// --------------------------------------------------------------- chamfer ----
+
+export interface ChamferValues extends RapidHeights, OpBase {
+  direction: CutDirection;
+  chamfer_width: number;
+  tip_offset: number;
+}
+
+export function chamferFromValues(v: ChamferValues, refs: number[], base?: ChamferOp): ChamferOp {
+  return {
+    type: "Chamfer2D",
+    ...commonOf(v, base, refs),
+    heights: heightsFromValues({ ...v, depth: 0 }, base?.heights),
+    passes: { ...structuredClone(base?.passes ?? NO_PASSES), direction: v.direction },
+    linking: plainLinking(base),
+    chamfer_width: v.chamfer_width,
+    tip_offset: v.tip_offset,
+  };
+}
+
+export function chamferToValues(op: ChamferOp): ChamferValues {
+  const { clearance, retract, feed_height } = heightsToValues(op.heights);
+  return {
+    clearance,
+    retract,
+    feed_height,
+    name: op.name,
+    tool_id: op.tool_id,
+    direction: op.passes.direction,
+    chamfer_width: op.chamfer_width,
+    tip_offset: op.tip_offset,
+  };
+}
+
+export function defaultChamferValues(name: string, tool_id: number): ChamferValues {
+  return {
+    name,
+    tool_id,
+    direction: "Climb",
+    chamfer_width: NaN,
+    tip_offset: NaN,
+    ...DEFAULT_HEIGHTS,
+  };
+}
+
+/** Settings the M5 forms cannot show: height references (Engrave and
+ *  Chamfer ignore the bottom). Leads and ramps are unused and kept. */
+export function m5FormLimitations(op: { type: string; heights: Heights }): string[] {
+  const all = heightLimitations(op.heights);
+  return op.type === "Engrave" || op.type === "Chamfer2D" ? all.filter((l) => !l.startsWith("bottom")) : all;
 }

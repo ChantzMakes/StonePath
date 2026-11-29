@@ -1,5 +1,41 @@
 # Changelog
 
+## M5 — Remaining 2D ops (2026-11-29)
+
+- `ops::bore`: circles only. A helix in half-turn arcs at the cut feed down to depth, then a
+  flat ring, then an optional finishing ring at the wall. The tool exits through the center
+  when the ring clears it; otherwise it leaves a core and warns. Pitch must be > 0 and at most
+  the flute length.
+- `ops::slot`: closed outlines are recognized as straight slots (obround or rectangle, any
+  angle) and must be as wide as the tool. Square ends warn. Open polylines are used as center
+  lines. The tool goes back and forth along the center line, plunging at the ends.
+- `ops::trace`: the tool center follows lines and outlines (no offset). Open paths alternate
+  direction between depths.
+- `ops::engrave`: V-bit or chamfer mill on the geometry. The depth comes from the cut width
+  (`(w/2 − tip)/tan(½ angle)`) or is given directly; it is rejected if it is deeper than the V.
+- `ops::chamfer`: 2D Chamfer on closed outlines with a cone tool. It runs outside outer
+  outlines and inside holes (side decided by nesting), at depth `W/tan(½ angle) + tip offset`,
+  offset so the cone meets the edge. A chamfer wider than the cone is rejected.
+- Pocket `rest_machining`: clears only what the earlier enabled pockets in the setup could not
+  reach at this depth (e.g. corners left by a larger tool).
+- Multiple setups: generate and simulate any setup (core already took a setup index; the app now
+  uses it).
+- Fix: `serde_json` parses floats exactly (`float_roundtrip`). Saved projects now reopen
+  bit-for-bit, so DXF-derived arc points match.
+- Fix: a pocket ring entered at its own vertex no longer plunges twice.
+- App:
+  - Bore, Slot, Trace, Engrave and 2D Chamfer forms, each with a geometry hint. Engrave and
+    Chamfer only offer cone tools.
+  - Pocket gains a rest machining checkbox.
+  - The tool form adds V-bit (angle, tip diameter) and chamfer mill (angle).
+  - A setup picker adds and deletes setups (a new setup copies the stock and origin). With
+    several setups, the export file name includes the setup name.
+- Fixtures: `m5_part.dxf` with `m5_bore`, `m5_slot`, `m5_trace`, `m5_engrave`, `m5_chamfer`
+  and `m5_rest` projects. Each has a golden `.nc` and height-map checks
+  (`tests/sim_checks_m5.rs`).
+- Tests: 119 core unit (15 new for M5) + 11 golden + 9 sim checks + round-trip suites, 6 app
+  command-layer, 27 UI.
+
 ## M4 — Simulation & tool library (2026-11-29)
 
 - `estimate`: cycle time from a GRBL-style planner — per-axis max rates and accelerations,

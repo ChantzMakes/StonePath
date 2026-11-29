@@ -149,5 +149,6 @@ pub fn pocket_op(refs: Vec<u32>, ramp: Ramp) -> PocketOp {
         common: c,
         smoothing: false,
         min_ramp_dia: 1.0,
+        rest_machining: false,
     }
 }

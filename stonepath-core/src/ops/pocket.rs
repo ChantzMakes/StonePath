@@ -17,7 +17,7 @@ use crate::geom::{
     point_in_region, point_in_ring, ring_edges, segment_in_region, signed_area, tol,
 };
 use crate::link::{CutLoop, Entry, Linker, order_points};
-use crate::model::{CutDirection, PocketOp, Project, Ramp, Shape};
+use crate::model::{CutDirection, Operation, PocketOp, Project, Ramp, Shape};
 use crate::toolpath::Toolpath;
 
 const EPS: f64 = tol::POINT_EQ_TOL;
@@ -59,11 +59,22 @@ pub fn pocket(ctx: &OpCtx, op: &PocketOp, warnings: &mut Vec<String>) -> Result<
     let region = pocket_region(ctx.project, &c.geometry_refs)?;
     let wall = tool.radius() + p.stock_to_leave_wall;
     let finish_allow = p.finishing_passes as f64 * p.finishing_stepover;
-    let level0 = offset(&region, -(wall + finish_allow), Join::Round);
+    let mut level0 = offset(&region, -(wall + finish_allow), Join::Round);
     if level0.is_empty() {
         return Err(OpError::Invalid(
             "the tool does not fit inside the pocket".into(),
         ));
+    }
+    if op.rest_machining {
+        let rest = rest_material(ctx, op, &region, floor, warnings);
+        // Tool centers that reach into leftover material (not just touch
+        // it), within this op's own tool-center region.
+        let reach = offset(&rest, tool.radius() - tol::REST_MIN_WIDTH, Join::Round);
+        level0 = boolean(BoolOp::Intersection, &level0, &reach);
+        if level0.is_empty() {
+            warnings
+                .push("rest machining: earlier pockets left nothing this tool can reach".into());
+        }
     }
     let climb = p.direction == CutDirection::Climb;
 
@@ -128,6 +139,60 @@ pub fn pocket(ctx: &OpCtx, op: &PocketOp, warnings: &mut Vec<String>) -> Result<
         heights: h,
         moves: cutter.linker.finish(),
     })
+}
+
+/// Material of `region` that the enabled pockets before `op` in the setup
+/// have not cleared down to `floor` (or all of `region` if none did).
+fn rest_material(
+    ctx: &OpCtx,
+    op: &PocketOp,
+    region: &[Ring],
+    floor: f64,
+    warnings: &mut Vec<String>,
+) -> Vec<Ring> {
+    let mut cleared: Vec<Ring> = Vec::new();
+    let mut used = 0;
+    let earlier = ctx.setup.operations.iter().take_while(|o| match o {
+        Operation::Pocket2D(p) => !std::ptr::eq(p, op),
+        _ => true,
+    });
+    for o in earlier {
+        let Operation::Pocket2D(prev) = o else {
+            continue;
+        };
+        let pc = &prev.common;
+        if !pc.enabled {
+            continue;
+        }
+        let (Some(t), Ok(hp), Ok(reg)) = (
+            ctx.project.tool(pc.tool_id),
+            resolve_heights(&pc.heights, ctx.setup),
+            pocket_region(ctx.project, &pc.geometry_refs),
+        ) else {
+            continue;
+        };
+        if hp.bottom + pc.passes.stock_to_leave_floor > floor + EPS {
+            continue;
+        }
+        let centers = offset(
+            &reg,
+            -(t.radius() + pc.passes.stock_to_leave_wall),
+            Join::Round,
+        );
+        let swept = offset(&centers, t.radius(), Join::Round);
+        cleared = boolean(BoolOp::Union, &cleared, &swept);
+        used += 1;
+    }
+    if used == 0 {
+        warnings.push(
+            "rest machining: no earlier pocket in this setup reaches this depth; clearing the whole pocket"
+                .into(),
+        );
+        return region.to_vec();
+    }
+    let left = boolean(BoolOp::Difference, region, &cleared);
+    let w = tol::REST_MIN_WIDTH;
+    offset(&offset(&left, -w, Join::Round), w, Join::Round)
 }
 
 fn check_ramp(r: &Ramp) -> Result<(), OpError> {
@@ -358,7 +423,10 @@ impl Cutter<'_> {
         }
         let region = &lv.tree.region;
         let p = nearest_on_ring(&ring, self.here());
-        if segment_in_region(self.here(), p, region) {
+        if self.here().dist(p) < tol::POINT_EQ_TOL {
+            // Already there (entered at a ring vertex); a zero-length
+            // segment on the boundary would fail the region test.
+        } else if segment_in_region(self.here(), p, region) {
             self.linker.feed_to(p);
         } else {
             let e = self.entry_at(p, region);

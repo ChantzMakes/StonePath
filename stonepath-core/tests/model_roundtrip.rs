@@ -71,6 +71,7 @@ fn full_project() -> Project {
             common: common("pocket"),
             smoothing: true,
             min_ramp_dia: 1.0,
+            rest_machining: true,
         }),
         Operation::Drill(DrillOp {
             common: common("drill"),

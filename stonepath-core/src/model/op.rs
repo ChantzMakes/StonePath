@@ -247,6 +247,9 @@ pub struct PocketOp {
     pub smoothing: bool,
     /// Smallest helix allowed before falling back to zigzag / plunge.
     pub min_ramp_dia: f64,
+    /// Only clear what earlier pockets in the setup (larger tools) left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rest_machining: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

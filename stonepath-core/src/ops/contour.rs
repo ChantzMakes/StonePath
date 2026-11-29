@@ -5,6 +5,7 @@
 //! as exact arcs; offset polygons are arc-fitted. Profiles are ordered inner
 //! before outer, nearest first. Tabs raise the deeper passes.
 
+use super::shared::start_at_longest_edge;
 use super::{OpCtx, OpError, resolve_heights, z_levels};
 use crate::geom::{
     Join, P2, Path2, bbox, fit_polyline, fit_ring, offset, point_in_ring, signed_area, tol,
@@ -218,7 +219,7 @@ fn probe_point(prof: &Profile) -> Option<P2> {
 }
 
 /// Cut loops for one profile at tool-center offset `d` (≥ 0) from the profile.
-fn loops(
+pub(super) fn loops(
     prof: &Profile,
     side: ContourSide,
     d: f64,
@@ -348,28 +349,6 @@ fn inside_lead_limit(path: &Path2) -> f64 {
     }
     let b = bbox([&pts]).unwrap();
     0.25 * b.width().min(b.height())
-}
-
-/// Rotate a ring so it starts at the midpoint of its longest edge (a straight
-/// run is the best place for a tangent lead).
-fn start_at_longest_edge(ring: &[P2]) -> Vec<P2> {
-    let n = ring.len();
-    let mut best = 0;
-    let mut best_len = -1.0;
-    for i in 0..n {
-        let l = ring[i].dist(ring[(i + 1) % n]);
-        if l > best_len + 1e-9 {
-            best = i;
-            best_len = l;
-        }
-    }
-    let mid = (ring[best] + ring[(best + 1) % n]) * 0.5;
-    let mut out = Vec::with_capacity(n + 1);
-    out.push(mid);
-    for k in 1..=n {
-        out.push(ring[(best + k) % n]);
-    }
-    out
 }
 
 #[cfg(test)]

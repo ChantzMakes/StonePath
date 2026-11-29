@@ -140,6 +140,8 @@ export interface PocketOp extends OpCommon {
   type: "Pocket2D";
   smoothing: boolean;
   min_ramp_dia: number;
+  /** Only what earlier pockets in the setup left; absent = false. */
+  rest_machining?: boolean;
 }
 
 export type DrillCycle = { type: "Simple" } | { type: "Peck"; q: number } | { type: "ChipBreak"; q: number; retract: number };
@@ -161,13 +163,51 @@ export interface FaceOp extends OpCommon {
   angle: number;
 }
 
+export interface BoreOp extends OpCommon {
+  type: "Bore";
+  /** Z drop per helical revolution, mm. */
+  pitch: number;
+  finishing_pass: boolean;
+}
+
+export interface SlotOp extends OpCommon {
+  type: "Slot";
+}
+
+export interface TraceOp extends OpCommon {
+  type: "Trace";
+}
+
+export type EngraveTarget = { type: "Width"; width: number } | { type: "Depth"; depth: number };
+
+export interface EngraveOp extends OpCommon {
+  type: "Engrave";
+  target: EngraveTarget;
+}
+
+export interface ChamferOp extends OpCommon {
+  type: "Chamfer2D";
+  chamfer_width: number;
+  tip_offset: number;
+}
+
 /** Operations the UI cannot edit yet are kept as-is (round-tripped untouched). */
 export interface OtherOp extends OpCommon {
-  type: "Bore" | "Slot" | "Trace" | "Engrave" | "Chamfer2D" | "Adaptive2D";
+  type: "Adaptive2D";
   [k: string]: unknown;
 }
 
-export type Operation = ContourOp | PocketOp | DrillOp | FaceOp | OtherOp;
+export type Operation =
+  | ContourOp
+  | PocketOp
+  | DrillOp
+  | FaceOp
+  | BoreOp
+  | SlotOp
+  | TraceOp
+  | EngraveOp
+  | ChamferOp
+  | OtherOp;
 
 /** Motion limits for the cycle-time estimate (GRBL's $110-$112, $120-$122, $11). */
 export interface Machine {
@@ -354,7 +394,7 @@ export function isClosed(p: Profile): boolean {
 // back. Kept pure so tests can check they produce exactly the Rust schema.
 
 /** Tool kinds the tool form can create. */
-export type ToolKindName = "FlatEndmill" | "BallEndmill" | "Drill";
+export type ToolKindName = ToolKind["type"];
 
 export interface ToolValues {
   number: number;
@@ -362,6 +402,10 @@ export interface ToolValues {
   kind: ToolKindName;
   /** Drills only. */
   point_angle: number;
+  /** V-bits and chamfer mills: full included angle. */
+  angle: number;
+  /** V-bits only. */
+  tip_dia: number;
   diameter: number;
   flute_length: number;
   stickout: number;
@@ -372,9 +416,24 @@ export interface ToolValues {
 }
 
 export function toolFromValues(id: number, v: ToolValues, base?: Tool): Tool {
-  const prev = base?.kind.type === "Drill" ? base.kind.point_angle : 0;
-  const kind: ToolKind =
-    v.kind === "Drill" ? { type: "Drill", point_angle: known(v.point_angle, prev) } : { type: v.kind };
+  const b = base?.kind;
+  const prevPoint = b?.type === "Drill" ? b.point_angle : 0;
+  const prevAngle = b?.type === "VBit" || b?.type === "Chamfer" ? b.angle : 0;
+  const prevTip = b?.type === "VBit" ? b.tip_dia : 0;
+  let kind: ToolKind;
+  switch (v.kind) {
+    case "Drill":
+      kind = { type: "Drill", point_angle: known(v.point_angle, prevPoint) };
+      break;
+    case "VBit":
+      kind = { type: "VBit", angle: known(v.angle, prevAngle), tip_dia: known(v.tip_dia, prevTip) };
+      break;
+    case "Chamfer":
+      kind = { type: "Chamfer", angle: known(v.angle, prevAngle) };
+      break;
+    default:
+      kind = { type: v.kind };
+  }
   return {
     id,
     number: v.number,
@@ -391,8 +450,10 @@ export function toolToValues(t: Tool): ToolValues {
   return {
     number: t.number,
     name: t.name,
-    kind: t.kind.type === "Drill" || t.kind.type === "BallEndmill" ? t.kind.type : "FlatEndmill",
+    kind: t.kind.type,
     point_angle: t.kind.type === "Drill" ? t.kind.point_angle : NaN,
+    angle: t.kind.type === "VBit" || t.kind.type === "Chamfer" ? t.kind.angle : NaN,
+    tip_dia: t.kind.type === "VBit" ? t.kind.tip_dia : NaN,
     diameter: t.diameter,
     flute_length: t.flute_length,
     stickout: t.stickout,

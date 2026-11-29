@@ -32,6 +32,8 @@ describe("form values → Rust schema", () => {
         name: "6 mm flat endmill (PLACEHOLDER feeds - set your own)",
         kind: "FlatEndmill",
         point_angle: NaN,
+        angle: NaN,
+        tip_dia: NaN,
         diameter: 6,
         flute_length: 20,
         stickout: 30,

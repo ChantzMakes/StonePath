@@ -196,4 +196,92 @@ appends the file's tools with new ids. Saving is refused while the library has p
   automated tests.
 - Presets cannot be edited in place: edit the project tool and store it again.
 - Playback speed depends on the build: the debug dev bridge lags at high speeds.
-- One setup is simulated at a time, from untouched stock (no carry-over between setups until M5).
+- One setup is simulated at a time, from untouched stock (no carry-over between setups; still
+  true after M5, see D33).
+
+## D27 — Path-following ops share one pattern (M5)
+
+Trace, Slot and Engrave put the tool center on a path (`ops::shared::follow`):
+- Open paths alternate direction from one depth to the next.
+- Closed paths repeat.
+- Between depths the tool plunges in place.
+- Depths step by `max_stepdown` only when it is > 0; otherwise there is one pass at the bottom.
+
+Leads and ramps do not apply to cutting on the line. If they are set, they are dropped with a
+warning rather than an error, so an op copied from a contour still generates.
+
+## D28 — Engrave and 2D Chamfer get their depth from the tool (M5)
+
+For a cone of half-angle α and tip radius t:
+- **Engrave:** depth = (w/2 − t)/tan α for a target width w, or a given depth. It must not
+  exceed the V's own depth (R − t)/tan α.
+- **Chamfer:** with width W and tip offset e:
+  - the tip runs at top − (W/tan α + e);
+  - the tool center sits t + e·tan α outside the edge;
+  - the tool must satisfy t + (W/tan α + e)·tan α ≤ R.
+
+Both ignore the op's bottom height and replace it with top − depth (the forms store 0 as
+"unused"). This keeps one source of truth for the depth.
+
+The chamfer side comes from nesting among all closed profiles in the project: an odd depth means
+a hole, which is chamfered inside; everything else is chamfered outside. Open profiles are
+rejected.
+
+## D29 — Slot recognition (M5)
+
+A closed outline is a slot if it is straight and as wide as the tool:
+- The narrowest direction over the convex hull's edges gives the width and axis.
+- The area must match an obround (round ends) or a rectangle (square ends) within 1%.
+- The width must match the tool within `DIAMETER_MATCH_TOL`, else it is an error (use Pocket or
+  Contour for wider slots).
+- Square ends warn, because a full-width tool leaves them round.
+
+The center line runs between the end-arc centers. Open polylines are taken as center lines,
+and circles are rejected (Drill / Bore).
+
+## D30 — Bore: helix at the cut feed, center exit only when clear (M5)
+
+The bore ring radius is r_final = r_hole − r_tool − wall stock. The rough ring is r_final minus
+the finishing stepover when a finishing pass is on:
+- The helix descends in half-turn arcs at `pitch` per turn, as `Feed` moves at the cut feed (it
+  is the cut, not an entry ramp).
+- A full flat turn follows at depth, then the finishing ring.
+- Climb is CCW.
+- A pitch above the flute length is an error, like stepdown in the validator.
+
+If the rough ring's inner edge reaches the center (r_rough ≤ r_tool), the tool moves to the
+center before retracting. Otherwise a core is left standing: the tool retracts at the wall and
+the op warns (pocket it, or use a larger tool).
+
+## D31 — Rest machining from earlier pockets in the setup (M5)
+
+A pocket with `rest_machining` computes what earlier, enabled Pocket2D ops in the same setup
+cleared, but only those that reach at least this op's floor:
+- Each earlier pocket's cleared area is offset(offset(region, −(r + wall)), +r). Stepover
+  scallops are ignored: they are below the finishing tolerance of the rest tool too.
+- Leftover = region − cleared. It is opened by `tol::REST_MIN_WIDTH` to drop numeric slivers.
+- The op's first-level tool-center region is intersected with offset(leftover, r − REST_MIN_WIDTH).
+  The tool must reach *into* the leftover, not just touch it, so the same tool twice cuts
+  nothing.
+- With no qualifying earlier pocket, the op warns and clears the whole pocket.
+
+Earlier ops are found by position in the setup, so reordering changes the result, as in Fusion.
+
+## D32 — Exact float round-trips in project files (M5)
+
+`serde_json` is built with `float_roundtrip`. Its default float parser can be one ULP off, so a
+saved and reopened project was not bit-identical; DXF arc points showed it first. Projects must
+reopen to exactly the same geometry, or goldens would depend on whether a project was read from
+disk.
+
+## D33 — Known M5 limitations
+
+- Setups are independent: no stock carry-over between setups in the sim, and rest machining
+  only looks at pockets in its own setup.
+- Bore takes circles only. Arbitrary round-ish polylines go through Pocket.
+- Slot recognizes straight slots only (no arcs or bent slots); use Trace with a full-width tool
+  for those.
+- Engrave does not do V-carving (variable depth to fill shapes); it cuts on the line at one
+  depth.
+- The validator's per-pass stepdown check covers Trace/Slot/Engrave. Bore's helix is checked
+  through its pitch (≤ flute length) instead.

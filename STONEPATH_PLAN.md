@@ -201,7 +201,7 @@ Warnings shown in UI; errors prevent G-code export.
 - [x] Tool library (JSON), feeds/speeds per tool + material presets (user-entered, no AI-guessed defaults).
 **Accept:** sim shows remaining stock; cycle time within 10% of a CAMotics estimate on fixtures.
 
-### M5 — Remaining 2D ops (weeks 6–7) — [ ]
+### M5 — Remaining 2D ops (weeks 6–7) — [x] done 2026-11-29 (CAMotics / air-cut checks still manual — see TESTLOG.md)
 - Bore/Circular, Slot, Trace, Engrave (V-bit), 2D Chamfer.
 - Rest machining for Pocket (previous-tool remaining region).
 - Multiple setups, op reordering, enable/disable.

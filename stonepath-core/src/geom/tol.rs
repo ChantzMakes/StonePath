@@ -40,6 +40,10 @@ pub const STAY_DOWN_AREA_TOL: f64 = 1.0e-3;
 /// counts as a gouge (arc fitting + flattening + cell sampling), mm.
 pub const SIM_CHECK_TOL: f64 = 0.02;
 
+/// Rest machining ignores leftover material narrower than this, mm
+/// (numerical slivers along walls both tools finished).
+pub const REST_MIN_WIDTH: f64 = 0.01;
+
 /// Simulation grid: cell count limit (the cell grows to stay under it) and
 /// finest cell size, mm.
 pub const SIM_MAX_CELLS: usize = 250_000;
