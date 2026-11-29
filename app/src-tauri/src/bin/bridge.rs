@@ -7,6 +7,34 @@ use tiny_http::{Header, Response, Server};
 
 const ADDR: &str = "127.0.0.1:5174";
 
+/// Where the bridge keeps the tool library (the desktop app uses its config
+/// folder): `STONEPATH_DEV_LIBRARY`, or `target/dev-tool-library.json`.
+fn library_path() -> std::path::PathBuf {
+    std::env::var_os("STONEPATH_DEV_LIBRARY")
+        .map(Into::into)
+        .unwrap_or_else(|| "target/dev-tool-library.json".into())
+}
+
+/// Commands that touch files, handled here rather than in `api::dispatch`.
+fn local(cmd: &str, args: &serde_json::Value) -> Option<Result<serde_json::Value, String>> {
+    use stonepath_app_lib::api;
+    let path = library_path();
+    Some(match cmd {
+        "load_library" => {
+            let text = std::fs::read_to_string(&path).ok();
+            api::parse_library(text.as_deref()).map(|library| {
+                serde_json::json!({ "path": path.display().to_string(), "library": library })
+            })
+        }
+        "save_library" => serde_json::from_value(args["library"].clone())
+            .map_err(|e| format!("bad arguments: {e}"))
+            .and_then(|l| api::library_json(&l))
+            .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
+            .map(|_| serde_json::Value::Null),
+        _ => return None,
+    })
+}
+
 fn main() {
     let server = Server::http(ADDR).expect("bind dev bridge");
     eprintln!("stonepath dev bridge on http://{ADDR}");
@@ -24,7 +52,9 @@ fn main() {
             .read_to_string(&mut body)
             .map_err(|e| e.to_string())
             .and_then(|_| serde_json::from_str(&body).map_err(|e| e.to_string()))
-            .and_then(|args| stonepath_app_lib::api::dispatch(&cmd, args));
+            .and_then(|args: serde_json::Value| {
+                local(&cmd, &args).unwrap_or_else(|| stonepath_app_lib::api::dispatch(&cmd, args))
+            });
         let (status, payload) = match result {
             Ok(v) => (200, v),
             Err(e) => (400, serde_json::json!({ "error": e })),

@@ -4,7 +4,8 @@
 // the same Rust command layer; file dialogs become <input type=file> and
 // downloads.
 
-import type { GenerateResponse, ImportResult, Outline, Profile, Project } from "./model";
+import type { ToolLibrary } from "./library";
+import type { GenerateResponse, ImportResult, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
 
 export interface Imported {
   name: string;
@@ -16,6 +17,12 @@ export interface Opened {
   project: Project;
 }
 
+export interface LoadedLibrary {
+  /** Where the library is kept (shown to the user). */
+  path: string;
+  library: ToolLibrary;
+}
+
 export interface Backend {
   readonly kind: "tauri" | "browser";
   importDxf(assumeInch: boolean): Promise<Imported | null>;
@@ -25,6 +32,13 @@ export interface Backend {
   exportNc(gcode: string, defaultName: string): Promise<string | null>;
   outlines(profiles: Profile[]): Promise<Outline[]>;
   generate(project: Project, setup: number): Promise<GenerateResponse>;
+  simStart(project: Project, setup: number): Promise<SimInfo>;
+  simSeek(t: number): Promise<SimFrame>;
+  loadLibrary(): Promise<LoadedLibrary>;
+  /** Rejects with the library's problems instead of saving a bad file. */
+  saveLibrary(library: ToolLibrary): Promise<void>;
+  importLibrary(): Promise<ToolLibrary | null>;
+  exportLibrary(library: ToolLibrary): Promise<string | null>;
   setTitle(title: string): void;
 }
 
@@ -44,6 +58,12 @@ async function tauriBackend(): Promise<Backend> {
     exportNc: (gcode, defaultName) => invoke("export_nc", { gcode, defaultName }),
     outlines: (profiles) => invoke("outlines", { profiles }),
     generate: (project, setup) => invoke("generate", { project, setup }),
+    simStart: (project, setup) => invoke("sim_start", { project, setup }),
+    simSeek: (t) => invoke("sim_seek", { t }),
+    loadLibrary: () => invoke("load_library"),
+    saveLibrary: (library) => invoke("save_library", { library }),
+    importLibrary: () => invoke("import_library"),
+    exportLibrary: (library) => invoke("export_library", { library }),
     setTitle: (title) => void win.setTitle(title).catch(() => {}),
   };
 }
@@ -122,6 +142,19 @@ function browserBackend(): Backend {
     },
     outlines: (profiles) => call("outlines", { profiles }),
     generate: (project, setup) => call("generate", { project, setup }),
+    simStart: (project, setup) => call("sim_start", { project, setup }),
+    simSeek: (t) => call("sim_seek", { t }),
+    loadLibrary: () => call("load_library", {}),
+    saveLibrary: (library) => call("save_library", { library }),
+    async importLibrary() {
+      const f = await pickFile(".json");
+      if (!f) return null;
+      return call<ToolLibrary>("parse_library", { text: await f.text() });
+    },
+    async exportLibrary(library) {
+      download("tool_library.json", await call<string>("library_json", { library }));
+      return "tool_library.json";
+    },
     setTitle: (title) => (document.title = title),
   };
 }

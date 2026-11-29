@@ -40,6 +40,11 @@ pub const STAY_DOWN_AREA_TOL: f64 = 1.0e-3;
 /// counts as a gouge (arc fitting + flattening + cell sampling), mm.
 pub const SIM_CHECK_TOL: f64 = 0.02;
 
+/// Simulation grid: cell count limit (the cell grows to stay under it) and
+/// finest cell size, mm.
+pub const SIM_MAX_CELLS: usize = 250_000;
+pub const SIM_MIN_CELL: f64 = 0.05;
+
 /// Hole and drill diameters further apart than this get a warning, mm.
 pub const DIAMETER_MATCH_TOL: f64 = 0.01;
 

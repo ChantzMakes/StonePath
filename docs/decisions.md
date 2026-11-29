@@ -140,3 +140,60 @@ so a ramp counts as one step; moving up never counts.
 `sim::HeightMap` lowers grid columns under flat-bottomed cylinders, exact at cell centers. Drills
 are simulated as flat cylinders (no point). Ball, V-bit and chamfer tools return `Unsupported`
 until M4. M3 uses it in tests only; the viewer animation is M4.
+
+## D21 — Machine limits live on the project, with no defaults (M4)
+
+`Project.machine: Option<Machine>` holds rapid rates, accelerations, junction deviation and the
+time allowed per manual tool change, named after GRBL's `$110`–`$112`, `$120`–`$122` and `$11`.
+Nothing is filled in for the user. Without it the estimate reports cutting time only and says
+rapids are untimed; playback then moves rapids at `PLAYBACK_RAPID_FALLBACK` (display only, never
+reported). It is optional and omitted from JSON when unset, so older projects and the golden
+fixtures are unchanged. M7 may replace it with StoneSender's machine profile.
+
+## D22 — Cycle-time model (M4)
+
+Modelled on GRBL's planner: nominal speed = feed (rapids: max rate) capped by per-axis max rates
+along the move; junction speed from junction deviation with per-axis acceleration along the
+junction vector; backward/forward passes; trapezoid / triangle profiles. Runs are planned
+between sync points: program start/end, dwells, tool changes and spindle-speed changes. Rapids
+are split as the post emits them (Z first up, XY first down) and arcs are chorded at
+`tol::CHORD_TOL` (GRBL's default `$12`). The program is assumed to start at the WCS origin's XY
+at the first move's height; tool changes take the user's `tool_change_secs`. Acceleration is
+ignored when both accelerations are 0. Not modelled: feed/rapid overrides, spindle spin-up, the
+planner buffer size (GRBL looks ahead ~16 blocks, not the whole run), and the operator's time
+at `M0`.
+
+## D23 — Simulation covers every tool shape (M4)
+
+Tools are solids of revolution given by a tip profile: flat, ball, or cone with a flat tip
+(drill point, V-bit, chamfer mill). Level moves take the closest approach; vertical moves the
+end point; moves that change Z and XY together use a golden-section search, valid because the
+swept height is convex along the move. Only the cutting part is modelled (no shank or holder
+collisions). Grids are sized by `auto_cell` (≤ `tol::SIM_MAX_CELLS`, ≥ `tol::SIM_MIN_CELL`).
+Supersedes D20: drills now leave their point, so the M3 hole check expects a 118° cone.
+
+## D24 — Simulation playback runs in Rust (M4)
+
+`SimSession` holds the height map and the estimate's timeline; the UI asks for a time and gets
+the tool position plus only the cells changed since the last frame (the whole map after
+seeking backwards). Heights travel as base64 little-endian `f32` because a full map is too big
+for JSON numbers. One session at a time, kept in the command layer so the Tauri commands and
+the dev bridge share it. A project edit closes the simulation (it shows the old program).
+
+## D25 — Tool library is a separate file; projects get copies (M4)
+
+`tool_library.json` in the app config folder (dev bridge: `target/dev-tool-library.json` or
+`STONEPATH_DEV_LIBRARY`) holds tools with feeds presets per material. Adding a library tool to a
+project copies it with one preset's feeds — projects stay self-contained and never change when
+the library does. Presets are created from project tools ("→ Library" with a material name), so
+feeds are always ones the user entered. A matching tool (same name, kind and dimensions) gets
+the preset added or replaced; a material already in the library keeps its spelling. Import
+appends the file's tools with new ids. Saving is refused while the library has problems.
+
+## D26 — Known M4 limitations
+
+- The CAMotics cycle-time comparison (acceptance) is a manual check; CAMotics is not part of the
+  automated tests.
+- Presets cannot be edited in place: edit the project tool and store it again.
+- Playback speed depends on the build: the debug dev bridge lags at high speeds.
+- One setup is simulated at a time, from untouched stock (no carry-over between setups until M5).

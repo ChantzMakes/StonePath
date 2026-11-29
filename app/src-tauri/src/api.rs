@@ -2,10 +2,16 @@
 //! Tauri commands and the dev bridge, and unit-tested without a window.
 
 use serde::{Deserialize, Serialize};
-use stonepath_core::geom::{P2, tol};
+use std::sync::Mutex;
+use stonepath_core::cam::wcs_origin;
+use stonepath_core::estimate::{Estimate, estimate};
+use stonepath_core::geom::{P2, P3, tol};
 use stonepath_core::import::{ImportOptions, ImportResult, import_dxf};
+use stonepath_core::library::{ToolLibrary, library_from_json, library_to_json};
 use stonepath_core::model::{Profile, Project, Units};
 use stonepath_core::preview::{PreviewPath, preview_paths, profile_outline};
+use stonepath_core::sim::{CellRect, Frame, SimSession, auto_cell};
+use stonepath_core::toolpath::MoveKind;
 use stonepath_core::validate::Issue;
 
 #[derive(Debug, Serialize)]
@@ -47,6 +53,7 @@ pub struct GenerateResponse {
     pub issues: Vec<Issue>,
     /// `None` when validation found errors: export stays blocked.
     pub gcode: Option<String>,
+    pub estimate: Estimate,
 }
 
 pub fn generate(p: &Project, setup: usize) -> Result<GenerateResponse, String> {
@@ -55,7 +62,131 @@ pub fn generate(p: &Project, setup: usize) -> Result<GenerateResponse, String> {
         paths: preview_paths(&g.toolpaths),
         issues: g.issues,
         gcode: g.gcode,
+        estimate: g.estimate,
     })
+}
+
+// ---------------------------------------------------------- simulation ----
+
+/// The one running simulation (the app shows one at a time).
+static SIM: Mutex<Option<SimSession>> = Mutex::new(None);
+
+#[derive(Debug, Serialize)]
+pub struct SimInfo {
+    pub duration: f64,
+    /// Grid: `nx` x `ny` cells of `cell` mm from `origin` (stock min corner).
+    pub nx: usize,
+    pub ny: usize,
+    pub cell: f64,
+    pub origin: P2,
+    pub top: f64,
+    pub bottom: f64,
+    /// Op name of each toolpath (frames refer to them by index).
+    pub ops: Vec<String>,
+}
+
+/// Cell heights of a rectangle, row by row, as little-endian f32 in base64
+/// (a full map is too big for JSON numbers).
+#[derive(Debug, Serialize)]
+pub struct WirePatch {
+    pub rect: CellRect,
+    pub z: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WireFrame {
+    pub t: f64,
+    pub pos: P3,
+    pub path: usize,
+    pub tool_id: u32,
+    pub kind: MoveKind,
+    pub patch: Option<WirePatch>,
+}
+
+fn wire(f: Frame) -> WireFrame {
+    WireFrame {
+        t: f.t,
+        pos: f.pos,
+        path: f.path,
+        tool_id: f.tool_id,
+        kind: f.kind,
+        patch: f.patch.map(|p| {
+            let bytes: Vec<u8> = p.z.iter().flat_map(|v| v.to_le_bytes()).collect();
+            WirePatch {
+                rect: p.rect,
+                z: base64(&bytes),
+            }
+        }),
+    }
+}
+
+fn base64(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            if k <= c.len() {
+                s.push(A[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                s.push('=');
+            }
+        }
+    }
+    s
+}
+
+/// Generate the setup's toolpaths (even if validation fails) and start a
+/// simulation of them.
+pub fn sim_start(p: &Project, setup: usize) -> Result<SimInfo, String> {
+    let g = stonepath_core::generate(p, setup).map_err(|e| e.to_string())?;
+    let s = &p.setups[setup];
+    let (_, timeline) = estimate(&g.toolpaths, p.machine.as_ref(), wcs_origin(s));
+    let cell = auto_cell(&s.stock);
+    let session =
+        SimSession::new(s, &p.tools, &g.toolpaths, timeline, cell).map_err(|e| e.to_string())?;
+    let m = session.map();
+    let info = SimInfo {
+        duration: session.duration(),
+        nx: m.nx,
+        ny: m.ny,
+        cell: m.cell,
+        origin: m.origin,
+        top: m.top,
+        bottom: s.stock.bottom_z(),
+        ops: g.toolpaths.iter().map(|t| t.op_name.clone()).collect(),
+    };
+    *SIM.lock().map_err(|e| e.to_string())? = Some(session);
+    Ok(info)
+}
+
+/// Move the running simulation to time `t` (seconds).
+pub fn sim_seek(t: f64) -> Result<WireFrame, String> {
+    let mut g = SIM.lock().map_err(|e| e.to_string())?;
+    let s = g.as_mut().ok_or("no simulation is running")?;
+    Ok(wire(s.seek(t)))
+}
+
+// -------------------------------------------------------- tool library ----
+
+/// Parse a library file; a missing file (`None`) is an empty library.
+pub fn parse_library(text: Option<&str>) -> Result<ToolLibrary, String> {
+    match text {
+        None => Ok(ToolLibrary::default()),
+        Some(t) => library_from_json(t).map_err(|e| e.to_string()),
+    }
+}
+
+/// Library JSON ready to write, or the problems that block saving.
+pub fn library_json(l: &ToolLibrary) -> Result<String, String> {
+    let p = l.problems();
+    if p.is_empty() {
+        Ok(library_to_json(l))
+    } else {
+        Err(p.join("; "))
+    }
 }
 
 // ------------------------------------------------------------- dispatch ----
@@ -77,6 +208,14 @@ struct TextArgs {
 #[derive(Deserialize)]
 struct ProjectArgs {
     project: Project,
+}
+#[derive(Deserialize)]
+struct SeekArgs {
+    t: f64,
+}
+#[derive(Deserialize)]
+struct LibraryArgs {
+    library: ToolLibrary,
 }
 #[derive(Deserialize)]
 struct GenerateArgs {
@@ -106,6 +245,13 @@ pub fn dispatch(cmd: &str, args: serde_json::Value) -> Result<serde_json::Value,
             let a: GenerateArgs = de(args)?;
             ser(generate(&a.project, a.setup)?)
         }
+        "sim_start" => {
+            let a: GenerateArgs = de(args)?;
+            ser(sim_start(&a.project, a.setup)?)
+        }
+        "sim_seek" => ser(sim_seek(de::<SeekArgs>(args)?.t)?),
+        "parse_library" => ser(parse_library(Some(&de::<TextArgs>(args)?.text))?),
+        "library_json" => ser(library_json(&de::<LibraryArgs>(args)?.library)?),
         other => Err(format!("unknown command {other:?}")),
     }
 }
@@ -159,6 +305,69 @@ mod tests {
             dispatch("generate", json!({ "project": 1 }))
                 .unwrap_err()
                 .contains("bad arguments")
+        );
+    }
+
+    #[test]
+    fn simulation_session_over_the_m3_part() {
+        let text = String::from_utf8(fixture("fixtures/m3_part.stonepath.json")).unwrap();
+        let proj = dispatch("parse_project", json!({ "text": text })).unwrap();
+        let info = dispatch("sim_start", json!({ "project": proj, "setup": 0 })).unwrap();
+        let dur = info["duration"].as_f64().unwrap();
+        assert!(dur > 60.0);
+        let (nx, ny) = (info["nx"].as_u64().unwrap(), info["ny"].as_u64().unwrap());
+        assert!(nx * ny <= tol::SIM_MAX_CELLS as u64);
+        assert_eq!(info["ops"].as_array().unwrap().len(), 4);
+        let f = dispatch("sim_seek", json!({ "t": dur })).unwrap();
+        let p = &f["patch"];
+        let r = &p["rect"];
+        let cells = (r["i1"].as_u64().unwrap() - r["i0"].as_u64().unwrap())
+            * (r["j1"].as_u64().unwrap() - r["j0"].as_u64().unwrap());
+        assert_eq!(
+            p["z"].as_str().unwrap().len() as u64,
+            (cells * 4).div_ceil(3) * 4
+        );
+        // Rewinding sends the whole map.
+        let f = dispatch("sim_seek", json!({ "t": 1.0 })).unwrap();
+        let r = &f["patch"]["rect"];
+        assert_eq!(
+            r["i1"].as_u64().unwrap() * r["j1"].as_u64().unwrap(),
+            nx * ny
+        );
+        assert!(dispatch("sim_seek", json!({ "t": "x" })).is_err());
+    }
+
+    #[test]
+    fn base64_matches_rfc4648() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn library_round_trip_and_problems() {
+        let empty = parse_library(None).unwrap();
+        assert!(empty.tools.is_empty());
+        let text = r#"{"format_version":1,"tools":[{"id":1,"number":1,"name":"6 mm",
+            "kind":{"type":"FlatEndmill"},"diameter":6,"flute_length":20,"stickout":30,
+            "presets":[{"material":"MDF","feeds":{"rpm":1,"cut":1,"plunge":1,"ramp":1}}]}]}"#;
+        let l = dispatch("parse_library", json!({ "text": text })).unwrap();
+        let out = dispatch("library_json", json!({ "library": l })).unwrap();
+        assert_eq!(
+            parse_library(Some(out.as_str().unwrap()))
+                .unwrap()
+                .tools
+                .len(),
+            1
+        );
+        let mut bad = l.clone();
+        bad["tools"][0]["presets"][0]["feeds"]["rpm"] = json!(0);
+        assert!(
+            dispatch("library_json", json!({ "library": bad }))
+                .unwrap_err()
+                .contains("greater than 0")
         );
     }
 

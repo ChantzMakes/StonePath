@@ -171,6 +171,14 @@ fn full_project() -> Project {
                 },
             },
         ],
+        machine: Some(Machine {
+            rapid_xy: 5000.0,
+            rapid_z: 1000.0,
+            accel_xy: 500.0,
+            accel_z: 200.0,
+            junction_deviation: 0.01,
+            tool_change_secs: 30.0,
+        }),
     }
 }
 

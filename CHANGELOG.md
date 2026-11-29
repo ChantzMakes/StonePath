@@ -1,5 +1,30 @@
 # Changelog
 
+## M4 — Simulation & tool library (2026-11-29)
+
+- `estimate`: cycle time from a GRBL-style planner — per-axis max rates and accelerations,
+  junction deviation, trapezoidal look-ahead between sync points (dwells, tool changes,
+  spindle-speed changes), rapids split like the post, arcs chorded like `$12`. Reports
+  cutting / rapid / dwell / tool-change time, per-op times and path lengths, and a timeline
+  of every piece of motion for playback. `Generated::estimate`; the CLI prints it.
+- `model::Machine` (optional on the project, no defaults): rapid rates, accelerations,
+  junction deviation, tool-change time. Without it only cutting time is reported.
+- `sim`: every tool shape — flat, ball, cones (drill points, V-bits, chamfer mills) — exact
+  for level and vertical moves, convex search for ramps; dirty-rectangle tracking;
+  `SimSession` replays a program and seeks to any time, returning only changed cells;
+  `auto_cell` keeps grids under 250k cells. The M3 hole check now expects the 118° point.
+- `library`: tool library file (tools with feeds presets per material), validation, copy
+  into / from project tools.
+- App:
+  - Simulate: remaining stock as a shaded height map with walls, tool body at the tip,
+    play / pause, speed 1×–1000×, scrub slider, jump to start / end, current op.
+  - Generate shows the cycle time, with per-op times.
+  - Machine section for the motion limits (GRBL `$110`–`$112`, `$120`–`$122`, `$11`).
+  - Tool library: store a project tool's feeds for a material ("→ Library"), add a library
+    tool to the project with a chosen preset, delete tools / presets, import (merge) and
+    export. Kept in the app config folder (`tool_library.json`).
+- Tests: 104 core unit + golden, sim and round-trip suites, 6 app command-layer, 22 UI.
+
 ## M3 — Pocket, Drill, Face, Tabs, Ramps (2026-11-29)
 
 - `ops::pocket`: 2D Pocket from any set of closed profiles (nesting parity → pocket / island /

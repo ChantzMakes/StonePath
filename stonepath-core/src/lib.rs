@@ -6,8 +6,10 @@
 //! This crate has no UI and no filesystem access; callers pass bytes/strings.
 
 pub mod cam;
+pub mod estimate;
 pub mod geom;
 pub mod import;
+pub mod library;
 pub mod link;
 pub mod model;
 pub mod ops;

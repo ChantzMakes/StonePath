@@ -8,8 +8,9 @@ pub mod api;
 use serde::Serialize;
 use std::path::PathBuf;
 use stonepath_core::import::ImportResult;
+use stonepath_core::library::ToolLibrary;
 use stonepath_core::model::{Profile, Project};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 fn to_path(f: FilePath) -> Result<PathBuf, String> {
@@ -132,6 +133,86 @@ fn generate(project: Project, setup: usize) -> Result<api::GenerateResponse, Str
     api::generate(&project, setup)
 }
 
+#[tauri::command]
+fn sim_start(project: Project, setup: usize) -> Result<api::SimInfo, String> {
+    api::sim_start(&project, setup)
+}
+
+#[tauri::command]
+fn sim_seek(t: f64) -> Result<api::WireFrame, String> {
+    api::sim_seek(t)
+}
+
+/// The user's tool library lives in the app config folder.
+fn library_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join("tool_library.json"))
+}
+
+#[derive(Serialize)]
+struct LoadedLibrary {
+    path: String,
+    library: ToolLibrary,
+}
+
+#[tauri::command]
+fn load_library(app: AppHandle) -> Result<LoadedLibrary, String> {
+    let path = library_path(&app)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    Ok(LoadedLibrary {
+        library: api::parse_library(text.as_deref())?,
+        path: path.display().to_string(),
+    })
+}
+
+#[tauri::command]
+fn save_library(app: AppHandle, library: ToolLibrary) -> Result<(), String> {
+    let json = api::library_json(&library)?;
+    let path = library_path(&app)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[tauri::command]
+async fn import_library(app: AppHandle) -> Result<Option<ToolLibrary>, String> {
+    let Some(f) = app
+        .dialog()
+        .file()
+        .set_title("Import tool library")
+        .add_filter("Tool library", &["json"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = to_path(f)?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    api::parse_library(Some(&text)).map(Some)
+}
+
+#[tauri::command]
+async fn export_library(app: AppHandle, library: ToolLibrary) -> Result<Option<String>, String> {
+    let json = api::library_json(&library)?;
+    let Some(f) = app
+        .dialog()
+        .file()
+        .set_title("Export tool library")
+        .set_file_name("tool_library.json")
+        .add_filter("Tool library", &["json"])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = to_path(f)?;
+    std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(path.display().to_string()))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -141,7 +222,13 @@ pub fn run() {
             save_project,
             export_nc,
             outlines,
-            generate
+            generate,
+            sim_start,
+            sim_seek,
+            load_library,
+            save_library,
+            import_library,
+            export_library
         ])
         .run(tauri::generate_context!())
         .expect("error while running StonePath");

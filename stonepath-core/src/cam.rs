@@ -1,5 +1,6 @@
 //! End-to-end pipeline: project → toolpaths → validation → G-code.
 
+use crate::estimate::{Estimate, estimate};
 use crate::geom::P3;
 use crate::model::{Project, Setup, WcsOrigin};
 use crate::ops::{OpCtx, OpError, generate_op};
@@ -24,6 +25,8 @@ pub struct Generated {
     pub issues: Vec<Issue>,
     /// `None` when validation found errors.
     pub gcode: Option<String>,
+    /// Cycle time (computed even when export is blocked).
+    pub estimate: Estimate,
 }
 
 /// WCS zero in model coordinates.
@@ -69,9 +72,11 @@ pub fn generate(project: &Project, setup_index: usize) -> Result<Generated, Gene
         let wcs: Vec<Toolpath> = toolpaths.iter().map(|t| t.to_frame(origin)).collect();
         Some(post_for(setup.post.kind).emit(setup, &wcs, &project.tools)?)
     };
+    let (estimate, _) = estimate(&toolpaths, project.machine.as_ref(), wcs_origin(setup));
     Ok(Generated {
         toolpaths,
         issues,
         gcode,
+        estimate,
     })
 }

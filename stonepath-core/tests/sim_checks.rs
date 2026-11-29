@@ -34,6 +34,8 @@ fn rect_sd(q: P2, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
 const HOLES: [(f64, f64); 4] = [(8.0, 8.0), (92.0, 8.0), (92.0, 62.0), (8.0, 62.0)];
 const ISLAND: (f64, f64, f64) = (50.0, 35.0, 6.0);
 const TOOL_R: f64 = 3.0;
+/// Half the point angle of the 5 mm drill (T2).
+const DRILL_HALF_ANGLE: f64 = 59.0;
 /// Outline contour start (middle of the longest edge, on the tool path) and
 /// its lead arc radius.
 const LEADS: P2 = P2::new(50.0, 70.0 + TOOL_R);
@@ -77,7 +79,10 @@ fn m3_part_features_reach_depth_and_nothing_else_is_cut() {
         } else if d_island < -t {
             assert_eq!(z, 0.0, "island at {q:?}");
         } else if d_hole < -0.2 {
-            assert_eq!(z, bottom, "hole at {q:?}");
+            // Drill tip at the stock bottom: the 118° point leaves a cone.
+            let r = d_hole + 2.5;
+            let cone = bottom + r / DRILL_HALF_ANGLE.to_radians().tan();
+            assert!((z - cone).abs() < 1e-9, "hole at {q:?}: {z} vs {cone}");
             counts[4] += 1;
         }
     }

@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { MoveKind, Outline, P3, PreviewPath, Stock } from "./model";
+import type { CellRect, MoveKind, Outline, P3, PreviewPath, SimInfo, Stock, Tool } from "./model";
 
 export const KIND_COLORS: Record<MoveKind, number> = {
   Rapid: 0xe5484d,
@@ -19,6 +19,11 @@ export const KIND_COLORS: Record<MoveKind, number> = {
 const PROFILE_COLOR = 0xc8ccd4;
 const SELECTED_COLOR = 0xff5fd2;
 const STOCK_COLOR = 0x6b7280;
+/** Simulated stock: untouched top, and the color it blends to at the stock bottom. */
+const SIM_TOP_COLOR = new THREE.Color(0xb8bcc4);
+const SIM_DEEP_COLOR = new THREE.Color(0x2b6f8a);
+const SIM_WALL_COLOR = 0x8d939c;
+const TOOL_COLOR = 0xffd166;
 /** Click-pick radius in screen pixels. */
 const PICK_PX = 8;
 /** A pointer that moves farther than this between down and up is a drag. */
@@ -33,6 +38,10 @@ export class Viewer {
   private paths = new THREE.Group();
   private stock = new THREE.Group();
   private wcs = new THREE.Group();
+  private simGroup = new THREE.Group();
+  private sim: SimMesh | null = null;
+  private toolMarker = new THREE.Group();
+  private markerKey = "";
   private profileLines = new Map<number, THREE.Line>();
   private selection = new Set<number>();
   private hidden = new Set<MoveKind>();
@@ -57,7 +66,11 @@ export class Viewer {
 
     const axes = new THREE.AxesHelper(10);
     axes.position.z = 0.001;
-    this.scene.add(this.stock, this.profiles, this.paths, this.wcs, axes);
+    this.scene.add(this.stock, this.profiles, this.paths, this.wcs, this.simGroup, this.toolMarker, axes);
+    // Only the simulated stock and tool are lit; everything else is unlit lines.
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(0.4, -0.7, 1);
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.9), sun);
 
     this.installPicking();
     new ResizeObserver(() => this.resize()).observe(host);
@@ -116,6 +129,7 @@ export class Viewer {
           polygonOffsetUnits: 1,
         }),
       );
+      fill.visible = !this.sim;
       for (const o of [edges, fill]) {
         o.position.set(m.x + s.x / 2, m.y + s.y / 2, m.z + s.z / 2);
         o.raycast = () => {};
@@ -166,6 +180,36 @@ export class Viewer {
       }
     }
     this.render();
+  }
+
+  // ---------------------------------------------------------- simulation ----
+
+  /** Show simulated stock for `info` (flat, uncut), or remove it (null). */
+  setSim(info: SimInfo | null) {
+    clear(this.simGroup);
+    this.sim = info ? new SimMesh(info) : null;
+    if (this.sim) this.simGroup.add(this.sim.top, this.sim.walls);
+    // The transparent stock box would veil the simulated stock.
+    for (const o of this.stock.children) if (o instanceof THREE.Mesh) o.visible = !info;
+    if (!info) this.setToolMarker(null, null);
+    this.render();
+  }
+
+  /** Heights for a rectangle of cells, row by row. */
+  applyPatch(rect: CellRect, z: Float32Array) {
+    this.sim?.apply(rect, z);
+  }
+
+  /** Tool at tip position `pos`, or hidden. */
+  setToolMarker(pos: P3 | null, tool: Tool | null) {
+    const key = tool ? JSON.stringify([tool.kind, tool.diameter, tool.flute_length]) : "";
+    if (key !== this.markerKey) {
+      clear(this.toolMarker);
+      this.markerKey = key;
+      if (tool) this.toolMarker.add(toolMesh(tool));
+    }
+    this.toolMarker.visible = !!pos && !!tool;
+    if (pos) this.toolMarker.position.set(pos.x, pos.y, pos.z);
   }
 
   setKindVisible(kind: MoveKind, visible: boolean) {
@@ -253,6 +297,142 @@ export class Viewer {
     const hit = ray.intersectObjects([...this.profileLines.values()], false)[0];
     return hit ? (hit.object.userData.profileId as number) : null;
   }
+}
+
+/** Height-map surface with walls down to the stock bottom. Vertices sit at
+ *  cell centers. */
+class SimMesh {
+  top: THREE.Mesh;
+  walls: THREE.Mesh;
+  private info: SimInfo;
+  private pos: Float32Array;
+  private col: Float32Array;
+  private ring: number[];
+  private wallPos: Float32Array;
+
+  constructor(info: SimInfo) {
+    this.info = info;
+    const { nx, ny, cell, origin, top } = info;
+    const n = nx * ny;
+    this.pos = new Float32Array(n * 3);
+    this.col = new Float32Array(n * 3);
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const k = (j * nx + i) * 3;
+        this.pos[k] = origin.x + (i + 0.5) * cell;
+        this.pos[k + 1] = origin.y + (j + 0.5) * cell;
+        this.pos[k + 2] = top;
+        SIM_TOP_COLOR.toArray(this.col, k);
+      }
+    const idx: number[] = [];
+    for (let j = 0; j + 1 < ny; j++)
+      for (let i = 0; i + 1 < nx; i++) {
+        const a = j * nx + i;
+        idx.push(a, a + 1, a + nx + 1, a, a + nx + 1, a + nx);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute("color", new THREE.BufferAttribute(this.col, 3));
+    g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+    this.top = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    this.top.raycast = () => {};
+
+    // Walls: the border vertices, counter-clockwise, each with a copy at the bottom.
+    this.ring = [];
+    for (let i = 0; i < nx; i++) this.ring.push(i);
+    for (let j = 1; j < ny; j++) this.ring.push(j * nx + nx - 1);
+    for (let i = nx - 2; i >= 0; i--) this.ring.push((ny - 1) * nx + i);
+    for (let j = ny - 2; j > 0; j--) this.ring.push(j * nx);
+    const m = this.ring.length;
+    this.wallPos = new Float32Array(m * 2 * 3);
+    const widx: number[] = [];
+    for (let k = 0; k < m; k++) {
+      const a = 2 * k;
+      const b = 2 * ((k + 1) % m);
+      widx.push(a, b, b + 1, a, b + 1, a + 1);
+    }
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute("position", new THREE.BufferAttribute(this.wallPos, 3));
+    wg.setIndex(widx);
+    this.walls = new THREE.Mesh(
+      wg,
+      new THREE.MeshLambertMaterial({ color: SIM_WALL_COLOR, flatShading: true, side: THREE.DoubleSide }),
+    );
+    this.walls.raycast = () => {};
+    this.updateWalls();
+  }
+
+  apply(r: CellRect, z: Float32Array) {
+    const { nx, top, bottom } = this.info;
+    const w = r.i1 - r.i0;
+    const span = Math.max(top - bottom, 1e-6);
+    const c = new THREE.Color();
+    for (let j = r.j0; j < r.j1; j++)
+      for (let i = r.i0; i < r.i1; i++) {
+        const v = z[(j - r.j0) * w + (i - r.i0)];
+        const k = (j * nx + i) * 3;
+        this.pos[k + 2] = v;
+        c.copy(SIM_TOP_COLOR).lerp(SIM_DEEP_COLOR, Math.min(1, Math.max(0, (top - v) / span)));
+        c.toArray(this.col, k);
+      }
+    const g = this.top.geometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.color.needsUpdate = true;
+    g.computeBoundingSphere();
+    if (r.i0 === 0 || r.j0 === 0 || r.i1 === nx || r.j1 === this.info.ny) this.updateWalls();
+  }
+
+  private updateWalls() {
+    const b = this.info.bottom;
+    this.ring.forEach((v, k) => {
+      const o = k * 6;
+      this.wallPos[o] = this.wallPos[o + 3] = this.pos[v * 3];
+      this.wallPos[o + 1] = this.wallPos[o + 4] = this.pos[v * 3 + 1];
+      this.wallPos[o + 2] = this.pos[v * 3 + 2];
+      this.wallPos[o + 5] = b;
+    });
+    this.walls.geometry.attributes.position.needsUpdate = true;
+    this.walls.geometry.computeBoundingSphere();
+  }
+}
+
+/** Tool body with its tip at the origin, pointing down. */
+function toolMesh(t: Tool): THREE.Object3D {
+  const r = t.diameter / 2;
+  const len = Math.max(t.flute_length, t.diameter);
+  const mat = new THREE.MeshLambertMaterial({ color: TOOL_COLOR, transparent: true, opacity: 0.75 });
+  const g = new THREE.Group();
+  const cyl = (from: number, to: number, rb = r) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, rb, to - from, 32), mat);
+    m.rotation.x = Math.PI / 2;
+    m.position.z = (from + to) / 2;
+    return m;
+  };
+  const k = t.kind;
+  if (k.type === "BallEndmill") {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 16), mat);
+    s.position.z = r;
+    g.add(s, cyl(r, len));
+  } else if (k.type === "FlatEndmill") {
+    g.add(cyl(0, len));
+  } else {
+    // Cone tip: drills, V-bits, chamfer mills.
+    const angle = k.type === "Drill" ? k.point_angle : k.angle;
+    const tip = k.type === "VBit" ? Math.min(k.tip_dia / 2, r) : 0;
+    const h = (r - tip) / Math.tan(((angle / 2) * Math.PI) / 180);
+    g.add(cyl(0, h, tip));
+    if (len > h) g.add(cyl(h, len));
+  }
+  for (const o of g.children) o.raycast = () => {};
+  return g;
+}
+
+/** Decode a base64 little-endian f32 array. */
+export function decodeHeights(b64: string): Float32Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Float32Array(bytes.buffer);
 }
 
 function clear(g: THREE.Group) {

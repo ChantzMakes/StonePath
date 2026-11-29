@@ -119,7 +119,27 @@ fn generate(path: &Path, output: &Path, setup: usize) -> Result<(), String> {
         gcode.lines().count(),
         g.toolpaths.len()
     );
+    let e = &g.estimate;
+    let mut line = format!("estimated cycle time {}", fmt_secs(e.total_secs));
+    if !e.rapid_known {
+        line += " + rapids (set machine limits to time rapids and tool changes)";
+    } else if !e.accel {
+        line += " (acceleration ignored)";
+    }
+    if e.tool_changes > 0 {
+        line += &format!(", {} tool change(s)", e.tool_changes);
+    }
+    println!("{line}");
     Ok(())
+}
+
+fn fmt_secs(s: f64) -> String {
+    let s = s.round() as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
 
 fn import(dxf: &Path, project_out: Option<&Path>, assume: CliUnits) -> Result<(), String> {

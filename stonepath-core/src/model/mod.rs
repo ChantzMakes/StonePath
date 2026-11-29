@@ -3,9 +3,11 @@
 //! All lengths are mm regardless of [`Project::units`]; `units` only controls
 //! how values are displayed and how import/export converts.
 
+mod machine;
 mod op;
 mod tool;
 
+pub use machine::*;
 pub use op::*;
 pub use tool::*;
 
@@ -25,6 +27,10 @@ pub struct Project {
     pub tools: Vec<Tool>,
     #[serde(default)]
     pub geometry: Vec<Profile>,
+    /// Motion limits for the cycle-time estimate; `None` until the user
+    /// enters them (rapid time is then unknown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<Machine>,
 }
 
 impl Default for Project {
@@ -35,6 +41,7 @@ impl Default for Project {
             setups: Vec::new(),
             tools: Vec::new(),
             geometry: Vec::new(),
+            machine: None,
         }
     }
 }

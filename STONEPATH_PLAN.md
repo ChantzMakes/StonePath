@@ -196,9 +196,9 @@ Warnings shown in UI; errors prevent G-code export.
 - [x] Arc fitting on output; region ordering; stay-down linking.
 **Accept:** fixture with pocket + island + 4 holes + outer contour with tabs passes golden + sim checks.
 
-### M4 — Simulation & tool library (week 5) — [ ]
-- Height-map stock removal sim, animated in viewer; cycle-time estimate.
-- Tool library (JSON), feeds/speeds per tool + material presets (user-entered, no AI-guessed defaults).
+### M4 — Simulation & tool library (week 5) — [x] done 2026-11-29 (CAMotics cycle-time comparison still manual — see TESTLOG.md)
+- [x] Height-map stock removal sim, animated in viewer; cycle-time estimate.
+- [x] Tool library (JSON), feeds/speeds per tool + material presets (user-entered, no AI-guessed defaults).
 **Accept:** sim shows remaining stock; cycle time within 10% of a CAMotics estimate on fixtures.
 
 ### M5 — Remaining 2D ops (weeks 6–7) — [ ]

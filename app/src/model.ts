@@ -169,12 +169,28 @@ export interface OtherOp extends OpCommon {
 
 export type Operation = ContourOp | PocketOp | DrillOp | FaceOp | OtherOp;
 
+/** Motion limits for the cycle-time estimate (GRBL's $110-$112, $120-$122, $11). */
+export interface Machine {
+  /** mm/min */
+  rapid_xy: number;
+  rapid_z: number;
+  /** mm/s²; 0 = ignore acceleration */
+  accel_xy: number;
+  accel_z: number;
+  /** mm */
+  junction_deviation: number;
+  /** seconds per manual tool change */
+  tool_change_secs: number;
+}
+
 export interface Project {
   format_version: number;
   units: Units;
   setups: Setup[];
   tools: Tool[];
   geometry: Profile[];
+  /** Absent until the user enters machine limits. */
+  machine?: Machine;
 }
 
 // ------------------------------------------------- backend response types ----
@@ -198,10 +214,54 @@ export interface Issue {
   move_index: number | null;
   message: string;
 }
+export interface OpTime {
+  op_name: string;
+  tool_id: number;
+  secs: number;
+}
+export interface Estimate {
+  total_secs: number;
+  cutting_secs: number;
+  rapid_secs: number;
+  dwell_secs: number;
+  tool_change_secs: number;
+  tool_changes: number;
+  cut_length: number;
+  rapid_length: number;
+  ops: OpTime[];
+  rapid_known: boolean;
+  accel: boolean;
+}
 export interface GenerateResponse {
   paths: PreviewPath[];
   issues: Issue[];
   gcode: string | null;
+  estimate: Estimate;
+}
+export interface SimInfo {
+  duration: number;
+  nx: number;
+  ny: number;
+  cell: number;
+  origin: P2;
+  top: number;
+  bottom: number;
+  ops: string[];
+}
+export interface CellRect {
+  i0: number;
+  j0: number;
+  i1: number;
+  j1: number;
+}
+export interface SimFrame {
+  t: number;
+  pos: P3;
+  path: number;
+  tool_id: number;
+  kind: MoveKind;
+  /** Heights as base64 little-endian f32, row by row. */
+  patch: { rect: CellRect; z: string } | null;
 }
 export interface ImportResult {
   profiles: Profile[];

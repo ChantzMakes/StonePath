@@ -1,5 +1,19 @@
 import "./style.css";
 import { createBackend, type Backend } from "./backend";
+import {
+  addToLibrary,
+  estimateSummary,
+  fmtDuration,
+  freeToolNumber,
+  machineCheck,
+  machineFromValues,
+  machineToValues,
+  materials,
+  mergeLibraries,
+  toolFromLibrary,
+  type MachineValues,
+  type ToolLibrary,
+} from "./library";
 import { renderForm, type FieldSpec, type FormHandle, type RawValues, type Values } from "./forms";
 import {
   MOVE_KINDS,
@@ -31,6 +45,7 @@ import {
   type Profile,
   type Project,
   type SetupValues,
+  type SimInfo,
   type ToolValues,
 } from "./model";
 import {
@@ -50,7 +65,7 @@ import {
   type FaceValues,
   type PocketValues,
 } from "./opvalues";
-import { KIND_COLORS, Viewer } from "./viewer";
+import { KIND_COLORS, Viewer, decodeHeights } from "./viewer";
 
 // ----------------------------------------------------------------- state ----
 
@@ -72,6 +87,26 @@ interface State {
   editRefs: number[];
   activeOp: number | null;
   busy: boolean;
+  /** Running simulation, if any. */
+  sim: SimState | null;
+  /** The user's tool library, loaded when the library panel first opens. */
+  library: ToolLibrary | null;
+  libraryPath: string;
+  libraryOpen: boolean;
+  /** Project tool being stored in the library (asks for a material). */
+  toLibrary: number | null;
+}
+
+interface SimState {
+  info: SimInfo;
+  /** Time shown and time wanted (seconds). */
+  t: number;
+  target: number;
+  playing: boolean;
+  /** Playback speed, × real time. */
+  speed: number;
+  /** Toolpath running at `t`. */
+  path: number;
 }
 
 const S: State = {
@@ -88,6 +123,11 @@ const S: State = {
   editRefs: [],
   activeOp: null,
   busy: false,
+  sim: null,
+  library: null,
+  libraryPath: "",
+  libraryOpen: false,
+  toLibrary: null,
 };
 
 let backend: Backend;
@@ -164,6 +204,7 @@ async function busy(fn: () => Promise<void>) {
 
 /** Call after every project edit. */
 function changed() {
+  stopSim();
   S.dirty = true;
   if (S.generated) S.stale = true;
   render();
@@ -185,7 +226,8 @@ async function loadProject(p: Project, path: string | null) {
   S.importWarnings = [];
   S.generated = null;
   S.stale = false;
-  S.editingTool = S.editingOp = S.activeOp = null;
+  S.editingTool = S.editingOp = S.activeOp = S.toLibrary = null;
+  stopSim();
   drafts.clear();
   await refreshGeometry();
   render();
@@ -252,9 +294,11 @@ function render() {
   renderFileSection();
   renderGeometry();
   renderSetup();
+  renderMachine();
   renderTools();
   renderOps();
   renderGenerate();
+  renderSimBar();
   const s = setup();
   viewer.setStock(s?.stock ?? null);
   viewer.setWcs(s ? wcsOrigin(s) : null);
@@ -445,6 +489,71 @@ function renderSetup() {
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
 
+// -------------------------------------------------------------- machine ----
+
+const machineSpecs: FieldSpec[] = [
+  { key: "rapid_xy", label: "Rapid X / Y", type: "number", unit: "mm/min", gt: 0, hint: "GRBL $110 / $111" },
+  { key: "rapid_z", label: "Rapid Z", type: "number", unit: "mm/min", gt: 0, hint: "GRBL $112" },
+  {
+    key: "accel_xy",
+    label: "Acceleration X / Y",
+    type: "number",
+    unit: "mm/s²",
+    min: 0,
+    hint: "GRBL $120 / $121 — 0 for both X/Y and Z ignores acceleration",
+  },
+  { key: "accel_z", label: "Acceleration Z", type: "number", unit: "mm/s²", min: 0, hint: "GRBL $122" },
+  { key: "junction_deviation", label: "Junction deviation", type: "number", unit: "mm", min: 0, hint: "GRBL $11" },
+  {
+    key: "tool_change_secs",
+    label: "Tool change time",
+    type: "number",
+    unit: "s",
+    min: 0,
+    hint: "Allowed for each manual tool change (M0 pause)",
+  },
+];
+
+function renderMachine() {
+  const m = S.project.machine;
+  const host = h("div", { className: "form" });
+  const form = draftForm("machine", host, machineSpecs, machineToValues(m));
+  const save = () => {
+    const v = form.read() as unknown as MachineValues | null;
+    if (!v) return;
+    const next = machineFromValues(v);
+    const err = machineCheck(next);
+    if (err) return toast(err, "error");
+    S.project.machine = next;
+    drafts.delete("machine");
+    changed();
+    toast("Machine limits saved — generate again to update the cycle time");
+  };
+  section(
+    "sec-machine",
+    "Machine",
+    h("p", {
+      className: "note",
+      textContent: m
+        ? "Used for the cycle-time estimate and simulation speed only."
+        : "Not set: cycle time covers cutting only. Copy your controller's settings — StonePath has no defaults.",
+    }),
+    host,
+    h(
+      "div",
+      { className: "buttons" },
+      button(m ? "Apply machine limits" : "Save machine limits", save),
+      m
+        ? button("Remove", () => {
+            delete S.project.machine;
+            drafts.delete("machine");
+            changed();
+          })
+        : null,
+    ),
+  );
+}
+
 // --------------------------------------------------------------- tools ----
 
 const toolSpecs: FieldSpec[] = [
@@ -490,11 +599,22 @@ function renderTools() {
           S.editingTool = t.id;
           render();
         }),
+        button(
+          "→ Library",
+          () =>
+            void openLibrary().then(() => {
+              S.toLibrary = t.id;
+              render();
+            }),
+          { title: "Store this tool and its feeds in your tool library" },
+        ),
         button("Delete", () => deleteTool(t.id)),
       ),
     );
   }
   const body: (Node | null)[] = [list];
+  if (S.toLibrary !== null) body.push(toLibraryEditor());
+  if (S.libraryOpen) body.push(libraryPanel());
   if (S.editingTool !== null) {
     const editing = S.editingTool === "new" ? null : (tools.find((t) => t.id === S.editingTool) ?? null);
     const host = h("div", { className: "form" });
@@ -548,10 +668,177 @@ function renderTools() {
           S.editingTool = "new";
           render();
         }),
+        button(S.libraryOpen ? "Close library" : "Tool library…", () => {
+          if (S.libraryOpen) {
+            S.libraryOpen = false;
+            render();
+          } else void openLibrary();
+        }),
       ),
     );
   }
   section("sec-tools", "Tools", ...body);
+}
+
+async function openLibrary() {
+  if (!S.library)
+    await busy(async () => {
+      const r = await backend.loadLibrary();
+      S.library = r.library;
+      S.libraryPath = r.path;
+    });
+  if (!S.library) return;
+  S.libraryOpen = true;
+  render();
+}
+
+/** Persist a changed library (refused with the problems if it is invalid). */
+async function saveLibrary(next: ToolLibrary) {
+  await busy(async () => {
+    await backend.saveLibrary(next);
+    S.library = next;
+    render();
+  });
+}
+
+function toLibraryEditor(): HTMLElement {
+  const t = S.project.tools.find((x) => x.id === S.toLibrary);
+  const known = S.library ? materials(S.library) : [];
+  const host = h("div", { className: "form" });
+  const key = `lib:${S.toLibrary}`;
+  const form = draftForm(
+    key,
+    host,
+    [
+      {
+        key: "material",
+        label: "Material",
+        type: "text",
+        required: true,
+        hint: known.length ? `In the library: ${known.join(", ")}` : "e.g. MDF, 6061 aluminium",
+      },
+    ],
+    { material: "" },
+  );
+  const close = () => {
+    drafts.delete(key);
+    S.toLibrary = null;
+    render();
+  };
+  const save = () => {
+    const v = form.read();
+    if (!v || !t || !S.library) return;
+    const next = addToLibrary(S.library, t, String(v.material));
+    void saveLibrary(next).then(() => {
+      if (S.library === next) {
+        toast(`Saved T${t.number} feeds for ${String(v.material).trim()} in the library`);
+        close();
+      }
+    });
+  };
+  return h(
+    "div",
+    { className: "editor" },
+    h("h3", { textContent: t ? `Store T${t.number} in the library` : "Tool not found" }),
+    h("p", {
+      className: "note",
+      textContent:
+        "Its RPM and feeds become the preset for this material (replacing an existing preset for it on the same tool).",
+    }),
+    host,
+    h("div", { className: "buttons" }, button("Save to library", save, { primary: true }), button("Cancel", close)),
+  );
+}
+
+function libraryPanel(): HTMLElement {
+  const lib = S.library!;
+  const list = h("ul", { className: "item-list library" });
+  for (const lt of lib.tools) {
+    const pick = h(
+      "select",
+      { title: "Feeds preset" },
+      ...lt.presets.map((p, i) => h("option", { value: String(i), textContent: p.material })),
+    );
+    const add = () => {
+      const preset = lt.presets[Number(pick.value)];
+      if (!preset) return toast("This tool has no presets", "error");
+      const tools = S.project.tools;
+      const tool = toolFromLibrary(lt, preset, nextId(tools), freeToolNumber(tools, lt.number));
+      tools.push(tool);
+      changed();
+      toast(`Added T${tool.number} with ${preset.material} feeds${tool.number !== lt.number ? ` (T${lt.number} was taken)` : ""}`);
+    };
+    const del = () => {
+      if (!confirm(`Remove ${lt.name} from the tool library?`)) return;
+      void saveLibrary({ ...lib, tools: lib.tools.filter((x) => x.id !== lt.id) });
+    };
+    const presets = h(
+      "ul",
+      { className: "presets" },
+      ...lt.presets.map((p, i) =>
+        h(
+          "li",
+          {},
+          h("span", {
+            className: "grow",
+            textContent: `${p.material}: S${p.feeds.rpm} · F${p.feeds.cut} · plunge ${p.feeds.plunge} · ramp ${p.feeds.ramp}${p.notes ? ` — ${p.notes}` : ""}`,
+          }),
+          button("×", () => {
+            const next = structuredClone(lib);
+            next.tools.find((x) => x.id === lt.id)!.presets.splice(i, 1);
+            void saveLibrary(next);
+          }),
+        ),
+      ),
+    );
+    list.append(
+      h(
+        "li",
+        { className: "lib-tool" },
+        h(
+          "div",
+          { className: "lib-head" },
+          h("span", { className: "grow", textContent: `T${lt.number}  Ø${round(lt.diameter)} — ${lt.name}` }),
+          lt.presets.length ? pick : null,
+          button("Add to project", add, { disabled: !lt.presets.length }),
+          button("Delete", del),
+        ),
+        presets,
+      ),
+    );
+  }
+  return h(
+    "div",
+    { className: "editor" },
+    h("h3", { textContent: "Tool library" }),
+    h("p", { className: "note", textContent: `Kept in ${S.libraryPath}` }),
+    lib.tools.length
+      ? list
+      : h("p", {
+          className: "muted",
+          textContent: "Empty. Use “→ Library” on a project tool to store it with its feeds for a material, or import a library file.",
+        }),
+    h(
+      "div",
+      { className: "buttons" },
+      button("Import…", () =>
+        busy(async () => {
+          const l = await backend.importLibrary();
+          if (!l) return;
+          await backend.saveLibrary(mergeLibraries(lib, l));
+          S.library = mergeLibraries(lib, l);
+          toast(`Imported ${l.tools.length} tool(s)`);
+          render();
+        }),
+      ),
+      button("Export…", () =>
+        busy(async () => {
+          const p = await backend.exportLibrary(lib);
+          if (p) toast(`Exported ${baseName(p)}`);
+        }),
+      ),
+    ),
+  );
 }
 
 function deleteTool(id: number) {
@@ -1108,6 +1395,10 @@ function renderGenerate() {
         disabled: !g?.gcode || S.stale,
         title: S.stale ? "Generate again first" : g && !g.gcode ? "Fix the errors first" : "",
       }),
+      button(S.sim ? "Restart simulation" : "Simulate", startSim, {
+        disabled: !s || enabled === 0,
+        title: "Remove stock along the toolpaths and play it back",
+      }),
     ),
   ];
   if (!s) body.push(h("p", { className: "muted", textContent: "Create a setup and an operation first." }));
@@ -1123,6 +1414,27 @@ function renderGenerate() {
       }),
     );
     if (S.stale) body.push(h("p", { className: "note warn", textContent: "The project changed since this was generated." }));
+    const e = g.estimate;
+    body.push(
+      h(
+        "details",
+        { className: "estimate" },
+        h("summary", { textContent: estimateSummary(e) }),
+        h(
+          "ul",
+          {},
+          ...e.ops.map((o) => h("li", { textContent: `${o.op_name}: ${fmtDuration(o.secs)}` })),
+          e.dwell_secs ? h("li", { textContent: `Dwells: ${fmtDuration(e.dwell_secs)}` }) : null,
+          e.rapid_known && e.tool_changes
+            ? h("li", { textContent: `Tool changes: ${e.tool_changes} × ${round(e.tool_change_secs / e.tool_changes)} s` })
+            : null,
+          h("li", {
+            className: "muted",
+            textContent: `Path: ${round(e.cut_length / 1000)} m cutting, ${round(e.rapid_length / 1000)} m rapid. Per-op times include their rapids${e.rapid_known ? "" : " (unknown)"}.`,
+          }),
+        ),
+      ),
+    );
     if (g.issues.length)
       body.push(
         h(
@@ -1150,6 +1462,138 @@ async function exportNc() {
     const p = await backend.exportNc(g.gcode!, `${base}.nc`);
     if (p) toast(`Exported ${baseName(p)}`);
   });
+}
+
+// ---------------------------------------------------------- simulation ----
+
+const SPEEDS = [1, 5, 20, 50, 200, 1000];
+let simSeeking = false;
+let simLast = 0;
+let simBar: { slider: HTMLInputElement; time: HTMLElement; op: HTMLElement } | null = null;
+
+async function startSim() {
+  stopSim();
+  await busy(async () => {
+    const info = await backend.simStart(S.project, 0);
+    S.sim = { info, t: 0, target: 0, playing: false, speed: 50, path: 0 };
+    viewer.setSim(info);
+    render();
+    viewer.view("iso");
+  });
+  await simSeekNow();
+}
+
+function stopSim() {
+  if (!S.sim) return;
+  S.sim = null;
+  viewer.setSim(null);
+}
+
+/** Bring the view to `S.sim.target`, catching up with later targets. */
+async function simSeekNow() {
+  const s = S.sim;
+  if (!s || simSeeking) return;
+  simSeeking = true;
+  try {
+    for (;;) {
+      const want = s.target;
+      const f = await backend.simSeek(want);
+      if (S.sim !== s) return;
+      if (f.patch) viewer.applyPatch(f.patch.rect, decodeHeights(f.patch.z));
+      s.t = f.t;
+      s.path = f.path;
+      viewer.setToolMarker(f.pos, S.project.tools.find((t) => t.id === f.tool_id) ?? null);
+      viewer.render();
+      updateSimBar();
+      if (s.target === want) break;
+    }
+  } catch (e) {
+    toast(errText(e), "error");
+    stopSim();
+    render();
+  } finally {
+    simSeeking = false;
+  }
+}
+
+function simTick(ts: number) {
+  const s = S.sim;
+  if (!s?.playing) return;
+  const dt = simLast ? (ts - simLast) / 1000 : 0;
+  simLast = ts;
+  s.target = Math.min(s.info.duration, s.target + dt * s.speed);
+  if (s.target >= s.info.duration) {
+    s.playing = false;
+    renderSimBar();
+  }
+  void simSeekNow();
+  if (s.playing) requestAnimationFrame(simTick);
+}
+
+function togglePlay() {
+  const s = S.sim;
+  if (!s) return;
+  s.playing = !s.playing;
+  if (s.playing && s.target >= s.info.duration) s.target = 0;
+  simLast = 0;
+  if (s.playing) requestAnimationFrame(simTick);
+  renderSimBar();
+}
+
+function seekTo(t: number) {
+  const s = S.sim;
+  if (!s) return;
+  s.target = Math.min(Math.max(t, 0), s.info.duration);
+  void simSeekNow();
+}
+
+function renderSimBar() {
+  const bar = $("sim-bar");
+  const s = S.sim;
+  bar.hidden = !s;
+  if (!s) {
+    bar.replaceChildren();
+    simBar = null;
+    return;
+  }
+  const slider = h("input", { type: "range", min: "0", max: String(s.info.duration), step: "any", className: "grow" });
+  slider.value = String(s.target);
+  slider.setAttribute("aria-label", "Simulation time");
+  slider.addEventListener("input", () => {
+    s.playing = false;
+    seekTo(Number(slider.value));
+  });
+  const speed = h(
+    "select",
+    { title: "Playback speed" },
+    ...SPEEDS.map((v) => h("option", { value: String(v), textContent: `${v}×`, selected: v === s.speed })),
+  );
+  speed.addEventListener("change", () => (s.speed = Number(speed.value)));
+  const time = h("span", { className: "sim-time" });
+  const op = h("span", { className: "sim-op" });
+  bar.replaceChildren(
+    button(s.playing ? "Pause" : "Play", togglePlay, { primary: true }),
+    button("⏮", () => seekTo(0), { title: "Back to start" }),
+    button("⏭", () => seekTo(s.info.duration), { title: "Jump to the end (finished part)" }),
+    slider,
+    time,
+    speed,
+    op,
+    button("Close", () => {
+      stopSim();
+      render();
+    }),
+  );
+  simBar = { slider, time, op };
+  updateSimBar();
+}
+
+function updateSimBar() {
+  const s = S.sim;
+  if (!s || !simBar) return;
+  if (document.activeElement !== simBar.slider) simBar.slider.value = String(s.t);
+  simBar.time.textContent = `${fmtDuration(s.t)} / ${fmtDuration(s.info.duration)}`;
+  simBar.op.textContent = s.info.ops[s.path] ?? "";
 }
 
 // ------------------------------------------------------------- toolbar ----
