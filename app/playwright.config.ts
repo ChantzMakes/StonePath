@@ -1,5 +1,5 @@
-// Browser tests (M2 redesign step 2 acceptance). Needs `npm i -D @playwright/test`
-// and `npx playwright install chromium` (not installed yet; see TESTLOG).
+// Browser tests (M2 redesign step 2 acceptance): `npm run e2e`. Once per machine:
+// `npx playwright install chromium`.
 // Runs the dev bridge (Rust command layer over HTTP) and Vite, then drives the
 // app in Chromium. Files are named *.e2e.ts so Vitest does not pick them up.
 

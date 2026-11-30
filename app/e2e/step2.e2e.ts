@@ -15,10 +15,23 @@ async function open(page: Page, fixture: string) {
   }, `${CORE}fixtures/${fixture}`);
 }
 
+/** Wait until no job runs and the setup on screen has output. */
+async function idle(page: Page, timeout = 90_000) {
+  await page.waitForFunction(
+    () => {
+      const s = (window as any).__stonepath.store.getState();
+      return !s.job && !!s.output;
+    },
+    null,
+    { timeout },
+  );
+}
+
 test("M1 fixture generates and posts the golden G-code byte for byte", async ({ page }) => {
   await open(page, "m1_plate.stonepath.json");
   await page.getByRole("button", { name: /^Generate/ }).click();
-  await expect(page.getByRole("treeitem", { name: /Outline/ })).toContainText("Up to date");
+  await idle(page);
+  await expect(page.getByRole("treeitem", { name: /2\. Outline/ })).toContainText("Up to date");
   const same = await page.evaluate(async (url) => {
     const golden = (await (await fetch(url)).text()).replace(/\r\n/g, "\n");
     return (window as any).__stonepath.store.getState().output?.gcode === golden;
@@ -28,14 +41,20 @@ test("M1 fixture generates and posts the golden G-code byte for byte", async ({ 
 
 test("generating 5 operations keeps frames flowing, and cancel changes nothing", async ({ page }) => {
   await open(page, "m6_adaptive.stonepath.json");
-  // Five operations: the adaptive and four copies.
+  // Five operations: the adaptive and four copies, each with its own
+  // stepdown (random per run) so none comes from the generator's cache.
   await page.evaluate(async () => {
-    const { duplicateOps } = await import("/src/project/commands.ts");
+    const { duplicateOps, editOp } = await import("/src/project/commands.ts");
     const st = (window as any).__stonepath.store;
     for (let i = 0; i < 4; i++) {
       const id = st.getState().project.setups[0].operations[0].id;
       st.getState().exec("Duplicate", (p: any) => duplicateOps(p, [id]).project);
     }
+    const salt = Math.random() * 0.01;
+    st.getState().project.setups[0].operations.forEach((op: any, i: number) => {
+      const max_stepdown = op.passes.max_stepdown - i * 0.1 - salt;
+      st.getState().exec("Edit", (p: any) => editOp(p, op.id, { ...op, passes: { ...op.passes, max_stepdown } }));
+    });
   });
 
   // Frame times while all five generate.
@@ -52,13 +71,14 @@ test("generating 5 operations keeps frames flowing, and cancel changes nothing",
   });
   await page.getByRole("button", { name: /^Generate/ }).click();
   await expect(page.getByText(/Generating \d of 5/)).toBeVisible();
-  await expect(page.getByText(/Generating/)).toBeHidden({ timeout: 90_000 });
+  await idle(page);
   const frames: number[] = await page.evaluate(() => {
     (window as any).__stopFrames = true;
     return (window as any).__frames.slice(1);
   });
   frames.sort((a, b) => a - b);
   const p95 = frames[Math.floor(frames.length * 0.95)];
+  console.log(`${frames.length} frames while generating: p95 ${p95.toFixed(1)} ms, max ${frames.at(-1)!.toFixed(1)} ms`);
   expect(frames.length).toBeGreaterThan(30);
   expect(p95, `95th percentile frame time ${p95.toFixed(1)} ms`).toBeLessThan(50);
   expect(frames.at(-1)!, "no frame longer than 200 ms").toBeLessThan(200);
@@ -88,8 +108,8 @@ test("generating 5 operations keeps frames flowing, and cancel changes nothing",
 test("a stepdown edit marks one operation; Ctrl+Z restores it", async ({ page }) => {
   await open(page, "m3_part.stonepath.json");
   await page.getByRole("button", { name: /^Generate/ }).click();
-  const rows = page.getByRole("treeitem", { name: /^\d+\./ });
-  await expect(rows.first()).toContainText("Up to date");
+  await idle(page);
+  await expect(page.getByRole("treeitem", { name: /1\. Face top/ })).toContainText("Up to date");
   await page.getByRole("treeitem", { name: /2\. Pocket/ }).click();
   await page.getByRole("tab", { name: "Passes" }).click();
   const stepdown = page.getByLabel("Max stepdown");
@@ -98,6 +118,8 @@ test("a stepdown edit marks one operation; Ctrl+Z restores it", async ({ page })
   await expect(page.getByRole("treeitem", { name: /2\. Pocket/ })).toContainText("Needs regenerating");
   for (const name of [/1\. Face/, /3\. Holes/, /4\. Outline/])
     await expect(page.getByRole("treeitem", { name })).toContainText("Up to date");
-  await page.locator("body").press("Control+z");
+  // Ctrl+Z in a text field undoes typing; from the tree it undoes the edit.
+  await page.getByRole("treeitem", { name: /2\. Pocket/ }).focus();
+  await page.keyboard.press("Control+z");
   await expect(page.getByRole("treeitem", { name: /2\. Pocket/ })).toContainText("Up to date");
 });

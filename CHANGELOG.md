@@ -47,8 +47,10 @@
   - UI: 65 (16 new), including undo/redo of 20 mixed edits back to the exact original,
     what marks what, and the M1 fixture rebuilt through the forms and commands giving the
     fixture's model.
-  - A Playwright spec (frame times while generating 5 operations, cancel, the M1 golden
-    through the UI) is written in `app/e2e/` but not run yet: Playwright isn't installed.
+  - Browser (Playwright, `npm run e2e`): 3 tests. Generating 5 uncached operations keeps
+    every frame at 16.7 ms (1668 frames, max 16.8 ms); cancel changes nothing; the M1
+    golden through the UI; a stepdown edit marks one operation and Ctrl+Z restores it.
+  - New dev dependency: `@playwright/test`.
 
 ## M2 redesign, step 1 — Theme and app shell (2026-11-29)
 
