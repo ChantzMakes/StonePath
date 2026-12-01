@@ -331,12 +331,52 @@ impl DisplayMesh {
     }
 }
 
-/// Faces, edges and display mesh for a triangle mesh file (STL, OBJ, 3MF).
-pub fn display_from_mesh(m: &TriMesh) -> DisplayMesh {
+/// The model's own geometry in mm and f64, kept for deriving machining
+/// geometry (step 4): triangles with a face id each, and edge segments with
+/// an edge id each. The display mesh is built from it.
+#[derive(Clone, Debug, Default)]
+pub struct ModelGeom {
+    pub pos: Vec<V3>,
+    pub tris: Vec<[u32; 3]>,
+    pub tri_face: Vec<u32>,
+    pub face_count: u32,
+    pub edges: Vec<([V3; 2], u32)>,
+    pub edge_count: u32,
+}
+
+impl ModelGeom {
+    pub fn display(&self) -> DisplayMesh {
+        let mut d = DisplayMesh::from_faces(
+            &self.pos,
+            &self.tris,
+            &self.tri_face,
+            self.face_count,
+            &self.edges,
+        );
+        d.edge_count = self.edge_count;
+        d
+    }
+}
+
+/// Faces and edges of a triangle mesh file (STL, OBJ, 3MF).
+pub fn geom_from_mesh(m: &TriMesh) -> ModelGeom {
     let adj = m.adjacency();
     let (face, n) = m.flat_faces(&adj);
     let edges = m.feature_edges(&adj, &face);
-    DisplayMesh::from_faces(&m.pos, &m.tris, &face, n, &edges)
+    let edge_count = edges.iter().map(|e| e.1 + 1).max().unwrap_or(0);
+    ModelGeom {
+        pos: m.pos.clone(),
+        tris: m.tris.clone(),
+        tri_face: face,
+        face_count: n,
+        edges,
+        edge_count,
+    }
+}
+
+/// Faces, edges and display mesh for a triangle mesh file (STL, OBJ, 3MF).
+pub fn display_from_mesh(m: &TriMesh) -> DisplayMesh {
+    geom_from_mesh(m).display()
 }
 
 #[cfg(test)]

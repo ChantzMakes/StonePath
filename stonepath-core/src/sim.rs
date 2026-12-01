@@ -469,5 +469,59 @@ impl SimSession {
     }
 }
 
+// ------------------------------------------- stock against the model ----
+// M2 redesign step 4: after simulating, compare what is left with the
+// model. Leftover is stock still above the model; a gouge is a cut below it.
+
+/// Stock against the model, cell by cell (same grid as the height map).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Comparison {
+    pub nx: usize,
+    pub ny: usize,
+    /// Simulated height minus model height per cell, row by row: above
+    /// zero is leftover, below zero a gouge. Within
+    /// [`tol::SIM_CHECK_TOL`] it is 0.
+    pub delta: Vec<f32>,
+    pub leftover_cells: usize,
+    pub gouge_cells: usize,
+    /// Largest leftover and deepest gouge, mm (0 when none).
+    pub max_leftover: f64,
+    pub max_gouge: f64,
+}
+
+/// Compare a simulated stock with the model's top surface `model_top`,
+/// sampled at the same cell centres (row by row). Cells where the model
+/// is absent (`None`) are compared with the stock bottom: anything left
+/// there is leftover, and nothing there can be a gouge.
+pub fn compare(hm: &HeightMap, model_top: &[Option<f64>], stock_bottom: f64) -> Comparison {
+    assert_eq!(model_top.len(), hm.nx * hm.ny, "model grid must match the map");
+    let mut c = Comparison {
+        nx: hm.nx,
+        ny: hm.ny,
+        delta: Vec::with_capacity(model_top.len()),
+        leftover_cells: 0,
+        gouge_cells: 0,
+        max_leftover: 0.0,
+        max_gouge: 0.0,
+    };
+    for (k, m) in model_top.iter().enumerate() {
+        let z = hm.z[k];
+        let d = match m {
+            Some(m) => z - m,
+            None => (z - stock_bottom).max(0.0),
+        };
+        let d = if d.abs() <= tol::SIM_CHECK_TOL { 0.0 } else { d };
+        if d > 0.0 {
+            c.leftover_cells += 1;
+            c.max_leftover = c.max_leftover.max(d);
+        } else if d < 0.0 {
+            c.gouge_cells += 1;
+            c.max_gouge = c.max_gouge.max(-d);
+        }
+        c.delta.push(d as f32);
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests;

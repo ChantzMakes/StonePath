@@ -34,6 +34,11 @@ export const TOKENS = {
   simTop: "ink-muted",
   simDeep: "brand",
   simWall: "line-strong",
+  /** Simulate ▸ Compare with model: stock left above the model, cuts below
+   *  it, and cells that match. The legend names each (colour never alone). */
+  leftover: "hold",
+  gouge: "alarm",
+  matches: "run",
 } as const;
 
 /** A design token's colour in the current theme. */

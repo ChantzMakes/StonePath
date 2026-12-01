@@ -2,7 +2,7 @@
 // (the input is never changed), or throws an Error whose message is shown to
 // the user. The store wraps them in undoable commands (store.ts).
 
-import type { ModelPlacement, ModelRef, Operation, Project, Setup, Stock, Tool } from "../model";
+import type { GeometryKind, GeometryRef, ModelPlacement, ModelRef, Operation, Project, Setup, Stock, Tool } from "../model";
 
 export const clone = <T>(v: T): T => structuredClone(v);
 
@@ -265,5 +265,45 @@ export function setPlacement(p: Project, index: number, placement: ModelPlacemen
     delete s.placement;
     if (s.wcs_origin === "ModelTopFrontLeft" || s.wcs_origin === "ModelTopCenter") s.wcs_origin = "StockTopFrontLeft";
   }
+  return q;
+}
+
+// ---------------------------------------------- model selections (step 4) ----
+
+/** Set (or with null, clear) an operation's selection of one kind. */
+export function setModelRef(p: Project, id: number, kind: GeometryKind["type"], ref: GeometryRef | null): Project {
+  const q = clone(p);
+  const op = opOrThrow(q, id).op;
+  const refs = (op.model_refs ?? []).filter((r) => r.kind.type !== kind);
+  if (ref) refs.push(clone(ref));
+  if (refs.length) op.model_refs = refs;
+  else delete op.model_refs;
+  return q;
+}
+
+/** "Replace model…" as one command: the model's file and info, the setups
+ *  that machine it placed again (`placements`, by setup index), and every
+ *  operation's selections on it found again (`refs`, by operation id). */
+export function replaceModel(
+  p: Project,
+  id: number,
+  model: Omit<ModelRef, "id" | "visible">,
+  placements: Record<number, { placement: ModelPlacement; stock: Stock }>,
+  refs: Record<number, GeometryRef[]>,
+): Project {
+  const q = clone(p);
+  const m = q.models?.find((x) => x.id === id);
+  if (!m) throw new Error("That model no longer exists");
+  Object.assign(m, clone(model));
+  for (const [i, v] of Object.entries(placements)) {
+    const s = q.setups[Number(i)];
+    s.placement = clone(v.placement);
+    s.stock = clone(v.stock);
+  }
+  for (const s of q.setups)
+    for (const op of s.operations) {
+      const r = refs[op.id ?? 0];
+      if (r) op.model_refs = clone(r);
+    }
   return q;
 }

@@ -9,10 +9,18 @@ use serde::{Deserialize, Serialize};
 pub enum HeightFrom {
     StockTop,
     StockBottom,
-    /// Model top is Z = 0 for 2D geometry.
+    /// Top of the placed 3D model (Z = 0 by the placement convention, and
+    /// for 2D geometry).
     ModelTop,
-    /// The selected geometry's own Z (Z = 0 for flat 2D profiles).
+    /// Bottom of the placed 3D model (a setup without a model has none).
+    ModelBottom,
+    /// The selected geometry's own Z: a picked face's height, the lowest
+    /// point of an edge chain; Z = 0 for flat 2D profiles.
     Selection,
+    /// Each hole's own top (Drill and Bore on holes from a model).
+    HoleTop,
+    /// Each hole's own bottom (Drill and Bore on holes from a model).
+    HoleBottom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -141,6 +149,9 @@ pub struct OpCommon {
     /// Ids of [`crate::model::Profile`]s this operation machines.
     #[serde(default)]
     pub geometry_refs: Vec<u32>,
+    /// Selections on 3D models (step 4), machined along with `geometry_refs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model_refs: Vec<super::GeometryRef>,
 }
 
 fn yes() -> bool {

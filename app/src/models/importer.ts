@@ -148,3 +148,61 @@ export function installModelLoading() {
   });
   void loadModels(useProject.getState().project);
 }
+
+/** Model ▸ Replace model…: read another file for model `id` (a new export
+ *  of the part, or the file moved), place the setups that machine it the
+ *  same way up and find every operation's selections on it again. Nothing
+ *  regenerates; changed operations show Needs regenerating, and ones whose
+ *  selection is gone show Error with what to do. */
+export async function replaceModelFile(id: number): Promise<boolean> {
+  const m = useModels.getState();
+  if (m.importing) return false;
+  const old = useProject.getState().project.models?.find((x) => x.id === id);
+  if (!old) return false;
+  const b = await backend();
+  const source = await b.pickModel();
+  if (!source) return false;
+  const name = nameOf(source);
+  let units: ModelUnits = old.units === "inch" ? "inch" : "mm";
+  if (needsUnits(name)) {
+    const u = await askUnits(name);
+    if (!u) return false;
+    units = u;
+  }
+  m.setImporting({ name, stage: "Reading the file" });
+  const before = useModels.getState().entries[id];
+  try {
+    const { status, mesh } = await runImport(source, units, (stage) => m.setImporting({ name, stage }));
+    const info = status.info!;
+    // The new mesh first, so the view and the project agree after the edit.
+    useModels.getState().set(id, { state: "ready", path: status.path, mesh, hash: info.hash });
+    const { applyReplacement } = await import("../project/modelgeom");
+    const r = await applyReplacement(id, {
+      model: {
+        name: info.name,
+        path: status.path,
+        hash: info.hash,
+        kind: info.kind,
+        units: info.units,
+        units_assumed: info.units_assumed,
+        bbox: info.bbox,
+      },
+      hash: info.hash,
+      positions: mesh.positions,
+    });
+    toast(
+      r.missing
+        ? `Replaced ${old.name} with ${info.name}: ${r.missing} of ${r.refs} selection(s) not found. Those operations show Error.`
+        : `Replaced ${old.name} with ${info.name}${r.refs ? `: all ${r.refs} selection(s) found` : ""}. Regenerate when ready.`,
+      r.missing ? "error" : "info",
+    );
+    return true;
+  } catch (e) {
+    if (before) useModels.getState().set(id, before);
+    else useModels.getState().drop(id);
+    toast(`${name}: ${errText(e)}`, "error");
+    return false;
+  } finally {
+    useModels.getState().setImporting(null);
+  }
+}

@@ -75,8 +75,7 @@ test("a 1M-triangle mesh orbits at 60 fps", async () => {
 
     // Wait until the viewport has the model (its BVH is built), then frame it.
     await page.waitForFunction(async () => {
-      const { pickingForTests } = await import("/src/viewport/Viewport.tsx");
-      return pickingForTests.registry.models.size === 1;
+      return (window as any).__stonepathRegistry.models.size === 1;
     }, null, { timeout: 60_000 });
     await page.evaluate(() => (window as any).__stonepath.view.view("iso"));
     await page.waitForTimeout(500);
@@ -86,9 +85,8 @@ test("a 1M-triangle mesh orbits at 60 fps", async () => {
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
     await page.evaluate(async () => {
-      const { pickingForTests } = await import("/src/viewport/Viewport.tsx");
       const w = window as any;
-      w.__perf = { dts: [] as number[], frames0: pickingForTests.registry.gl!.info.render.frame, on: true };
+      w.__perf = { dts: [] as number[], frames0: (window as any).__stonepathRegistry.gl!.info.render.frame, on: true };
       let last = performance.now();
       const tick = (now: number) => {
         w.__perf.dts.push(now - last);
@@ -107,14 +105,13 @@ test("a 1M-triangle mesh orbits at 60 fps", async () => {
     }
     await page.mouse.up({ button: "middle" });
     const r = await page.evaluate(async () => {
-      const { pickingForTests } = await import("/src/viewport/Viewport.tsx");
       const w = window as any;
       w.__perf.on = false;
       const dts = (w.__perf.dts as number[]).slice(5).sort((a, b) => a - b);
       const sum = dts.reduce((a, b) => a + b, 0);
       return {
         frames: dts.length,
-        rendered: pickingForTests.registry.gl!.info.render.frame - w.__perf.frames0,
+        rendered: (window as any).__stonepathRegistry.gl!.info.render.frame - w.__perf.frames0,
         seconds: sum / 1000,
         p50: dts[Math.floor(dts.length * 0.5)],
         p95: dts[Math.floor(dts.length * 0.95)],

@@ -32,13 +32,13 @@ pub fn contour(
             tool.number
         )));
     }
-    if c.geometry_refs.is_empty() {
+    if c.geometry_refs.is_empty() && c.model_refs.is_empty() {
         return Err(OpError::Invalid("no geometry selected".into()));
     }
     if !matches!(c.linking.ramp, Ramp::Plunge) {
         warnings.push("ramp entry is used by 2D Pocket only; this contour plunges".into());
     }
-    let h = resolve_heights(&c.heights, ctx.setup)?;
+    let h = resolve_heights(&c.heights, ctx, c)?;
     let floor = h.bottom + c.passes.stock_to_leave_floor;
     if floor >= h.top {
         return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));
@@ -69,8 +69,9 @@ pub fn contour(
         depth: usize,
     }
     let mut jobs = Vec::new();
-    for &id in &c.geometry_refs {
-        let prof = ctx.project.profile(id).ok_or(OpError::UnknownProfile(id))?;
+    let sel = super::selection::selected(ctx, c)?;
+    for prof in &sel {
+        let id = prof.id;
         let mut l = |d: f64| -> Result<Vec<CutLoop>, OpError> {
             let mut v = loops(prof, op.side, d, climb, warnings)?;
             if let Some(spec) = &tabs {
@@ -85,7 +86,7 @@ pub fn contour(
             .rev()
             .map(|k| l(base + k as f64 * fs))
             .collect::<Result<_, _>>()?;
-        let depth = nesting_depth(prof, ctx.project, &c.geometry_refs);
+        let depth = nesting_depth(prof, &sel);
         jobs.push(Job {
             rough,
             finish,
@@ -196,11 +197,11 @@ fn place_tabs(path: &Path2, spec: &TabSpec, id: u32) -> Result<TabCut, OpError> 
 }
 
 /// How many other selected closed profiles enclose this one.
-fn nesting_depth(prof: &Profile, project: &crate::model::Project, refs: &[u32]) -> usize {
+fn nesting_depth(prof: &Profile, selected: &[Profile]) -> usize {
     let Some(p) = probe_point(prof) else { return 0 };
-    refs.iter()
-        .filter(|&&id| id != prof.id)
-        .filter_map(|&id| project.profile(id))
+    selected
+        .iter()
+        .filter(|o| o.id != prof.id)
         .filter(|o| match &o.shape {
             Shape::Circle { center, radius } => p.dist(*center) < *radius,
             Shape::Polyline {

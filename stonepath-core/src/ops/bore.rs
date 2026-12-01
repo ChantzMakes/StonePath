@@ -12,11 +12,11 @@
 //! which must not exceed the flute length.
 
 use super::shared::{need_geometry, tool_for};
-use super::{OpCtx, OpError, resolve_heights};
+use super::{HeightBasis, OpCtx, OpError, resolve_heights_with};
 use crate::geom::{P2, tol};
 use crate::link::{Entry, Linker, order_points};
 use crate::model::{BoreOp, CutDirection, Shape};
-use crate::toolpath::{MoveKind, Seg, Toolpath};
+use crate::toolpath::{MoveKind, ResolvedHeights, Seg, Toolpath};
 use std::f64::consts::PI;
 
 const EPS: f64 = tol::POINT_EQ_TOL;
@@ -43,11 +43,6 @@ pub fn bore(ctx: &OpCtx, op: &BoreOp, warnings: &mut Vec<String>) -> Result<Tool
     } else {
         0.0
     };
-    let h = resolve_heights(&c.heights, ctx.setup)?;
-    let floor = h.bottom + p.stock_to_leave_floor;
-    if floor >= h.top {
-        return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));
-    }
     let cw = p.direction == CutDirection::Conventional;
     if !matches!(c.linking.ramp, crate::model::Ramp::Plunge) {
         warnings.push("bore enters by its own helix; the ramp setting is not used".into());
@@ -58,10 +53,12 @@ pub fn bore(ctx: &OpCtx, op: &BoreOp, warnings: &mut Vec<String>) -> Result<Tool
         center: P2,
         r_final: f64,
         r_rough: f64,
+        heights: ResolvedHeights,
+        floor: f64,
     }
     let mut holes = Vec::new();
-    for &id in &c.geometry_refs {
-        let prof = ctx.project.profile(id).ok_or(OpError::UnknownProfile(id))?;
+    for prof in &super::selection::selected(ctx, c)? {
+        let id = prof.id;
         let Shape::Circle { center, radius } = prof.shape else {
             return Err(OpError::Invalid(format!(
                 "profile {id} is not a circle; bore needs circles"
@@ -77,13 +74,32 @@ pub fn bore(ctx: &OpCtx, op: &BoreOp, warnings: &mut Vec<String>) -> Result<Tool
                 tool.diameter
             )));
         }
+        // A hole from a model has its own top and bottom (HoleTop / HoleBottom).
+        let heights = resolve_heights_with(&c.heights, ctx.setup, &HeightBasis::of(prof))?;
+        let floor = heights.bottom + p.stock_to_leave_floor;
+        if floor >= heights.top {
+            return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));
+        }
         holes.push(Hole {
             id,
             center,
             r_final,
             r_rough,
+            heights,
+            floor,
         });
     }
+    let Some(first) = holes.first() else {
+        return Err(OpError::Invalid("no geometry selected".into()));
+    };
+    // Travel heights clear every hole.
+    let h = holes.iter().skip(1).fold(first.heights, |a, o| ResolvedHeights {
+        clearance: a.clearance.max(o.heights.clearance),
+        retract: a.retract.max(o.heights.retract),
+        feed: a.feed.max(o.heights.feed),
+        top: a.top.max(o.heights.top),
+        bottom: a.bottom.min(o.heights.bottom),
+    });
 
     let mut cores = Vec::new();
     let mut linker = Linker::new(h, &tool.feeds, &c.linking, tool.radius());
@@ -102,12 +118,13 @@ pub fn bore(ctx: &OpCtx, op: &BoreOp, warnings: &mut Vec<String>) -> Result<Tool
             )
         };
         let start = at(o.r_rough, 0.0);
-        linker.enter(start, h.top, h.top, &Entry::Plunge);
+        let (top, floor) = (o.heights.top, o.floor);
+        linker.enter(start, top, top, &Entry::Plunge);
         // Half turns from the top down to the floor.
-        let turns = ((h.top - floor) / op.pitch - 1e-9).ceil().max(1.0) as usize;
+        let turns = ((top - floor) / op.pitch - 1e-9).ceil().max(1.0) as usize;
         let n = 2 * turns;
         for k in 1..=n {
-            let z = h.top + (floor - h.top) * k as f64 / n as f64;
+            let z = top + (floor - top) * k as f64 / n as f64;
             arc(&mut linker, at(o.r_rough, PI * (k % 2) as f64), z);
         }
         // Flat turn to clean the floor.

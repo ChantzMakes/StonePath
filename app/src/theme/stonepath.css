@@ -292,3 +292,48 @@ select.ss-input { font-family: var(--font-sans); font-size: var(--type-body-size
 .sp-stock-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
 .sp-stock-field { display: grid; grid-template-columns: auto auto; align-items: center; gap: 2px var(--space-1); }
 .sp-stock-field > .sp-note { grid-column: 1 / -1; }
+
+/* ------------------------------------------------------------------ chip ---- */
+/* Step 4: a selected face, edge or hole on the Geometry tab. */
+.ss-chip {
+  display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%;
+  min-height: 24px; padding: 0 var(--space-1) 0 var(--space-2);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-sunken);
+  font-family: var(--font-mono); font-size: var(--type-label-size); font-variant-numeric: tabular-nums;
+}
+.ss-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-chip.is-problem { border-color: var(--alarm); }
+.ss-chip-flag { color: var(--alarm); font-weight: 600; font-family: var(--font-sans); }
+.ss-chip-x {
+  flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--ink-muted); cursor: pointer; line-height: 1;
+}
+.ss-chip-x:hover { background: var(--line); color: var(--ink); }
+
+/* Geometry tab slots (project/ModelGeometry.tsx). */
+.sp-slots { display: grid; gap: var(--space-3); }
+.sp-slot { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.sp-slot.is-active { box-shadow: inset 3px 0 0 var(--brand); padding-left: var(--space-2); }
+.sp-slot-head { display: flex; align-items: center; gap: var(--space-2); }
+.sp-slot-head > .ss-label { flex: 1; }
+.sp-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.sp-error { color: var(--alarm); margin: 0; }
+.sp-error::before { content: "Error: "; font-weight: 600; }
+
+/* Find features (project/FindFeatures.tsx). */
+.sp-features { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-width: min(520px, 80vw); }
+.sp-feature { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.sp-feature-kind { font-weight: 600; }
+
+/* Simulate: stock against the model (viewport/SimCompare.tsx). */
+.sp-compare { display: grid; gap: var(--space-1); }
+.sp-compare-key { display: flex; align-items: center; gap: var(--space-2); }
+.sp-compare-swatch { width: 14px; height: 14px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); flex: none; }
+.sp-compare-swatch.is-leftover { background: var(--hold); }
+.sp-compare-swatch.is-gouge { background: var(--alarm); }
+.sp-compare-swatch.is-ok { background: var(--run); }
+.sp-compare-panel {
+  position: absolute; right: var(--space-3); bottom: calc(var(--space-8) + 64px); max-width: 360px;
+  padding: var(--space-2) var(--space-3); background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+  border: 1px solid var(--line); border-radius: var(--radius-md); font-size: var(--type-label-size);
+}

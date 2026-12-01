@@ -5,7 +5,22 @@
 // downloads.
 
 import type { ToolLibrary } from "./library";
-import type { Box3, Estimate, GenerateResponse, ImportResult, Issue, Machine, ModelKind, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
+import type {
+  Box3,
+  Estimate,
+  GenerateResponse,
+  GeometryKind,
+  GeometryRef,
+  ImportResult,
+  Issue,
+  Machine,
+  ModelKind,
+  Outline,
+  Profile,
+  Project,
+  SimFrame,
+  SimInfo,
+} from "./model";
 
 export interface Imported {
   name: string;
@@ -92,6 +107,39 @@ export interface ModelImportStatus {
   path: string;
 }
 
+/** A floor of a suggested pocket (stonepath_model::derive::PocketFloor). */
+export interface PocketFloor {
+  face: number;
+  /** Setup Z. */
+  z: number;
+  area: number;
+}
+
+/** What "Find features" suggests (stonepath_model::derive::Feature). */
+export type Feature =
+  | { type: "Pocket"; floors: PocketFloor[] }
+  | { type: "Holes"; diameter: number; ids: number[]; through: number; top: number; bottom: number; approximate: boolean }
+  | { type: "Outline"; loops: number };
+
+/** A selection to find again on a replacement model. */
+export interface ResolveItem {
+  ref: GeometryRef;
+  transform: number[];
+  /** For the message: "Pocket floor", "Drill holes", … */
+  what: string;
+}
+
+/** Stock against the model (api::WireComparison); `delta` is base64 f32. */
+export interface SimComparison {
+  nx: number;
+  ny: number;
+  delta: string;
+  leftover_cells: number;
+  gouge_cells: number;
+  max_leftover: number;
+  max_gouge: number;
+}
+
 export interface Backend {
   readonly kind: "tauri" | "browser";
   importDxf(assumeInch: boolean): Promise<Imported | null>;
@@ -130,6 +178,14 @@ export interface Backend {
   modelImportStatus(id: number): Promise<ModelImportStatus>;
   /** A finished import's display mesh (models/mesh.ts decodes it). */
   modelMesh(id: number): Promise<ArrayBuffer>;
+  /** A selection on an imported model → the reference an operation keeps. */
+  modelDerive(hash: string, modelId: number, kind: GeometryKind, ids: number[], transform: number[]): Promise<GeometryRef>;
+  /** "Find features": suggestions for the placed model. */
+  modelFeatures(hash: string, transform: number[]): Promise<Feature[]>;
+  /** Find selections again on a replacement model (already imported). */
+  modelResolve(hash: string, name: string, items: ResolveItem[]): Promise<GeometryRef[]>;
+  /** The running simulation's stock, as it is now, against the model. */
+  simCompare(hash: string, transform: number[]): Promise<SimComparison>;
 }
 
 function isTauri(): boolean {
@@ -169,6 +225,10 @@ async function tauriBackend(): Promise<Backend> {
     modelImportStart: (source, units) => invoke("model_import_start", { args: { ...source, units } }),
     modelImportStatus: (id) => invoke("model_import_status", { id }),
     modelMesh: (id) => invoke<ArrayBuffer>("model_mesh", { id }),
+    modelDerive: (hash, model_id, kind, ids, transform) => invoke("model_derive", { args: { hash, model_id, kind, ids, transform } }),
+    modelFeatures: (hash, transform) => invoke("model_features", { args: { hash, transform } }),
+    modelResolve: (hash, name, items) => invoke("model_resolve", { args: { hash, name, items } }),
+    simCompare: (hash, transform) => invoke("sim_compare", { args: { hash, transform } }),
   };
 }
 
@@ -293,6 +353,10 @@ function browserBackend(): Backend {
     modelImportStart: (source, units) => call("model_import_start", { ...source, units }),
     modelImportStatus: (id) => call("model_import_status", { id }),
     modelMesh: (id) => callBinary("model_mesh", { id }),
+    modelDerive: (hash, model_id, kind, ids, transform) => call("model_derive", { hash, model_id, kind, ids, transform }),
+    modelFeatures: (hash, transform) => call("model_features", { hash, transform }),
+    modelResolve: (hash, name, items) => call("model_resolve", { hash, name, items }),
+    simCompare: (hash, transform) => call("sim_compare", { hash, transform }),
   };
 }
 

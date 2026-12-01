@@ -29,6 +29,7 @@ import { useShell } from "../shell/store";
 import { viewApi, type StandardView } from "./api";
 import { KIND_TOKENS, TOKENS, tokenColor } from "./colors";
 import { SimMesh, tagged, toolMesh } from "./sim";
+import { CompareLegend, compareStale } from "./SimCompare";
 import { useView, type Hover } from "./store";
 import { ViewCube } from "./ViewCube";
 import { MoveLegend, ViewToolbar } from "./ViewToolbar";
@@ -40,7 +41,7 @@ THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 const PICK_PX = 6;
 /** A pointer that moves farther than this between down and up is a drag. */
 const DRAG_PX = 4;
-/** Other operations' toolpaths while some are selected. */
+/** Other operations' toolpaths while some are selected and "All paths" is on. */
 const DIMMED_OPACITY = 0.22;
 const FOV = 35;
 
@@ -94,6 +95,7 @@ export function Viewport() {
       <ViewToolbar />
       <MoveLegend />
       <ViewCube />
+      <CompareLegend />
       <ViewHint />
     </div>
   );
@@ -105,7 +107,7 @@ function ViewHint() {
   const models = useProject((s) => (s.project.models ?? []).length);
   const request = useView((s) => s.request);
   const text = request
-    ? `${request.prompt} · Esc cancels`
+    ? `${request.prompt} · ${request.keep ? "Esc: done" : "Esc cancels"}`
     : hover
     ? hoverText(hover)
     : models
@@ -639,6 +641,8 @@ function Toolpaths() {
   const paths = useProject((s) => (s.output && s.output.setup === s.setupIndex ? s.output.paths : null));
   const selected = useProject((s) => (s.selection.kind === "ops" ? s.selection.ids : null));
   const hidden = useView((s) => s.hiddenKinds);
+  const hiddenOps = useView((s) => s.hiddenOps);
+  const showAll = useView((s) => s.showAllPaths);
   const invalidate = useThree((s) => s.invalidate);
   const group = useMemo(() => buildPaths(paths), [paths]);
   useEffect(() => {
@@ -662,10 +666,12 @@ function Toolpaths() {
       m.opacity = on ? 1 : DIMMED_OPACITY;
       m.needsUpdate = true;
       o.renderOrder = on && lit ? 3 : 0;
-      o.visible = !hidden.includes(kind);
+      // Selected operations show alone unless "All paths" is on; an
+      // operation's eye hides its paths whatever is selected.
+      o.visible = !hidden.includes(kind) && !hiddenOps.includes(o.userData.opId as number) && (on || showAll);
     }
     invalidate();
-  }, [group, selected, hidden, invalidate]);
+  }, [group, selected, hidden, hiddenOps, showAll, invalidate]);
   return <primitive object={group} name="toolpaths" />;
 }
 
@@ -754,7 +760,13 @@ function SimLayer() {
       invalidate();
     };
     viewApi.applyPatch = (rect, z) => {
+      const was = sim?.comparing;
       sim?.apply(rect, z);
+      if (was && !sim?.comparing) compareStale();
+      invalidate();
+    };
+    viewApi.setCompare = (delta) => {
+      sim?.setCompare(delta);
       invalidate();
     };
     viewApi.setToolMarker = (pos, tool) => {
@@ -925,11 +937,16 @@ function Picking() {
       }
       const req = useView.getState().request;
       if (req) {
-        // Waiting for one face or point: take it, leave the selection alone.
-        const p = h && !("profile" in h.pick) ? h.pick[0] : null;
-        if (p && (p.kind === "face") === (req.filter === "faces")) {
-          useView.getState().requestPick(null);
-          req.done(p);
+        // Waiting for a pick of one kind: take it, leave the selection alone.
+        const all = h && !("profile" in h.pick) ? (h.pick as ModelPick[]) : [];
+        const want = req.filter === "faces" ? "face" : req.filter === "points" ? "point" : "edge";
+        if (all.length && all.every((p) => p.kind === want)) {
+          if (!req.keep) {
+            // Ending the wait by taking the pick is not a cancel.
+            useView.setState({ request: { ...req, cancelled: undefined } });
+            useView.getState().requestPick(null);
+          }
+          req.done(all[0], all, { add, remove });
         }
         invalidate();
         return;
@@ -975,3 +992,6 @@ function Picking() {
 
 /** Dev and test handle: pick what is under a client point, as a click would. */
 export const pickingForTests = { registry };
+// Dev only: end-to-end tests read the live registry here, since a module
+// imported from the test page can be a second copy with an empty one.
+if (import.meta.env.DEV) Object.assign(window, { __stonepathRegistry: registry });

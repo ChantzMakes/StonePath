@@ -72,14 +72,14 @@ pub fn adaptive(
     if !matches!(c.linking.lead_in, Lead::None) || !matches!(c.linking.lead_out, Lead::None) {
         warnings.push("2D adaptive does not use leads".into());
     }
-    let h = resolve_heights(&c.heights, ctx.setup)?;
+    let h = resolve_heights(&c.heights, ctx, c)?;
     let floor = h.bottom + p.stock_to_leave_floor;
     if floor >= h.top {
         return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));
     }
     let zs = levels(h.top, floor, p.max_stepdown)?;
 
-    let region = pocket_region(ctx.project, &c.geometry_refs)?;
+    let region = pocket_region(&super::selection::selected(ctx, c)?)?;
     let material = if p.stock_to_leave_wall > 0.0 {
         offset(&region, -p.stock_to_leave_wall, Join::Round)
     } else {

@@ -7,6 +7,10 @@
 // rest machining also reads the operations before it and every tool and
 // profile. So editing a stepdown marks only that operation, and editing a
 // tool marks only the operations using it. Undo brings the old status back.
+//
+// A model selection that "Replace model…" could not find again (its
+// `missing` message) makes the operation Error at once: there is nothing to
+// generate it from until the user reselects (step 4).
 
 import type { Issue, Operation, Project, Setup } from "../model";
 import type { Status } from "../ui/components";
@@ -45,6 +49,11 @@ export function outputFingerprint(p: Project, setupIndex: number): string {
   return JSON.stringify([p.units, p.tools, p.geometry, p.machine ?? null, p.setups[setupIndex] ?? null]);
 }
 
+/** Why an operation can't be generated as it stands, if it can't. */
+export function opProblem(op: Operation): string | null {
+  return op.model_refs?.find((r) => r.missing)?.missing ?? null;
+}
+
 export function opStatus(
   p: Project,
   setup: Setup,
@@ -55,6 +64,7 @@ export function opStatus(
   if (!op.enabled) return "Suppressed";
   const id = op.id ?? 0;
   if (generating.has(id)) return "Generating";
+  if (opProblem(op)) return "Error";
   const g = gen[id];
   return g && g.fp === opFingerprint(p, setup, op) ? g.result : "NeedsRegen";
 }

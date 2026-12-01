@@ -200,6 +200,39 @@ fn write_fixtures() {
     let stl = std::fs::read(dir.join("block.stl")).unwrap();
     let m = stonepath_model::formats::stl(&stl).unwrap();
     std::fs::write(dir.join("block.3mf"), three_mf(&m.pos, &m.tris)).unwrap();
+
+    // Step 4 re-import fixtures. The same part built in another order (holes,
+    // then the pocket, then the chamfer), so its faces are numbered
+    // differently, and the part without its pocket.
+    let chamfered = |s: Shape| {
+        let edge = s
+            .edges()
+            .find(|e| {
+                e.edge_type() == EdgeType::Line
+                    && on_front_top(e.start_point())
+                    && on_front_top(e.end_point())
+            })
+            .expect("top front edge");
+        s.chamfer_edge(2.0, &edge)
+    };
+    let fresh = || Shape::box_from_corners(dvec3(0.0, 0.0, 0.0), dvec3(80.0, 50.0, 20.0));
+    // OCCT numbers faces in the order the shell lists them, whatever the
+    // build history, so the renumbered file is the same solid with its
+    // shell's face list reversed, as a re-export from another CAD might.
+    let text = std::fs::read_to_string(dir.join("block.step")).unwrap();
+    let start = text.find("CLOSED_SHELL('',(").unwrap() + "CLOSED_SHELL('',(".len();
+    let end = start + text[start..].find("))").unwrap();
+    let mut faces: Vec<&str> = text[start..end].split(',').map(str::trim).collect();
+    faces.reverse();
+    let renumbered = format!("{}{}{}", &text[..start], faces.join(","), &text[end..]);
+    std::fs::write(dir.join("block_renumbered.step"), renumbered).unwrap();
+    let mut no_pocket = chamfered(fresh());
+    for c in &cuts[2..] {
+        no_pocket = no_pocket.subtract(c).shape;
+    }
+    no_pocket
+        .write_step(dir.join("block_no_pocket.step"))
+        .unwrap();
 }
 
 /// A minimal 3MF package (mm) for a mesh.

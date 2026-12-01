@@ -47,7 +47,7 @@ fn adaptive_clears_the_pocket_and_leaves_the_island() {
         panic!("fixture op is not adaptive");
     };
     let r = project.tools[0].diameter / 2.0;
-    let region = pocket_region(&project, &op.common.geometry_refs).unwrap();
+    let region = pocket_region(&op.common.geometry_refs.iter().map(|&i| project.profile(i).unwrap().clone()).collect::<Vec<_>>()).unwrap();
     let material = offset(&region, -op.common.passes.stock_to_leave_wall, Join::Round);
     let centers = offset(&material, -r, Join::Round);
     let hm = simulate(&project.setups[0], &project.tools, &g.toolpaths, 0.2).unwrap();
@@ -87,7 +87,7 @@ fn adaptive_engagement_stays_within_the_load() {
         .find(|t| t.id == op.common.tool_id)
         .unwrap();
     let r = tool.diameter / 2.0;
-    let region = pocket_region(&project, &op.common.geometry_refs).unwrap();
+    let region = pocket_region(&op.common.geometry_refs.iter().map(|&i| project.profile(i).unwrap().clone()).collect::<Vec<_>>()).unwrap();
     let material = offset(&region, -op.common.passes.stock_to_leave_wall, Join::Round);
 
     let samples = engagement(&g.toolpaths[0], r, &material, 1.0);

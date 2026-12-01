@@ -191,6 +191,24 @@ export function Field(props: {
   );
 }
 
+// ------------------------------------------------------------------ Chip ----
+
+/** One selected thing (a face, an edge, a hole) with a remove button. A
+ *  problem chip says so in words ("Missing:") as well as colour. */
+export function Chip(props: { children: ReactNode; onRemove?: () => void; removeLabel?: string; problem?: string }) {
+  return (
+    <span className={cx("ss-chip", props.problem && "is-problem")} title={props.problem}>
+      {props.problem && <span className="ss-chip-flag">Missing:</span>}
+      <span className="ss-chip-text">{props.children}</span>
+      {props.onRemove && (
+        <button type="button" className="ss-chip-x" aria-label={props.removeLabel ?? "Remove"} title={props.removeLabel ?? "Remove"} onClick={props.onRemove}>
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
+
 // ------------------------------------------------------------------ Tabs ----
 
 export interface Tab<T extends string> {

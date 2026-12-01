@@ -22,7 +22,7 @@ import {
   type ToolValues,
   type WcsOrigin,
 } from "../model";
-import { Button, Label, StatusBadge, Tabs } from "../ui/components";
+import { Button, Chip, Label, StatusBadge, Tabs } from "../ui/components";
 import { SpecForm } from "../ui/SpecForm";
 import { attempt, toast } from "../ui/toast";
 import { addOperation, deleteSelected, describe, duplicateSelected, generateOps, toggleSuppress } from "./actions";
@@ -32,8 +32,10 @@ import { toolLabel } from "./FeatureTree";
 import { OP_KINDS, OP_TABS, crossCheckHeights, fieldsOn, kindOf, opFormValues, type EditableType, type OpTab } from "./opkinds";
 import { ModelInspector, ModelList, SetupModelSection, pickWcsPoint } from "./ModelPanels";
 import { FEED_HINT, FEED_KEYS, setupFromForm, setupSpecs, toolSpecs } from "./specs";
-import { STATUS_VIEW } from "./status";
-import { statuses, useProject } from "./store";
+import { STATUS_VIEW, opProblem } from "./status";
+import { ModelGeometry } from "./ModelGeometry";
+import { chipsOf, setupModel } from "./modelgeom";
+import { statuses, useProject, type NewOpFrom } from "./store";
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
 const st = () => useProject.getState();
@@ -51,7 +53,7 @@ export function Inspector() {
     case "newtool":
       return <NewToolInspector />;
     case "newop":
-      return project.setups[sel.setup] ? <NewOpInspector type={sel.type} setup={sel.setup} after={sel.after} /> : null;
+      return project.setups[sel.setup] ? <NewOpInspector key={sel.from ? "model" : "plain"} type={sel.type} setup={sel.setup} after={sel.after} from={sel.from} /> : null;
     case "ops":
       return sel.ids.length === 1 ? <OpInspector id={sel.ids[0]} /> : <MultiOpInspector ids={sel.ids} />;
     case "models":
@@ -397,7 +399,7 @@ function NewToolInspector() {
 
 /** The form for a new operation: added only once every field is filled in
  *  (depths, stepovers and the like have no defaults to invent). */
-function NewOpInspector(props: { type: EditableType; setup: number; after?: number }) {
+function NewOpInspector(props: { type: EditableType; setup: number; after?: number; from?: NewOpFrom }) {
   const project = useProject((x) => x.project);
   const picked = useProject((x) => x.picked);
   const kind = OP_KINDS[props.type];
@@ -406,8 +408,33 @@ function NewOpInspector(props: { type: EditableType; setup: number; after?: numb
   const initial = useMemo(() => {
     const p = st().project;
     const tool = p.tools.find(kind.tools?.fits ?? (() => true));
-    return kind.initial(p.setups[props.setup].operations.length + 1, tool?.id ?? 0, st().picked, p);
-  }, [props.type, props.setup]);
+    const v = kind.initial(p.setups[props.setup].operations.length + 1, tool?.id ?? 0, st().picked, p);
+    return props.from ? { ...v, ...props.from.values } : v;
+  }, [props.type, props.setup, props.from]);
+  const fromModel = props.from?.refs ?? [];
+  const sm = setupModel(project, props.setup);
+  if (fromModel.length)
+    return (
+      <div className="sp-insp">
+        <Head kind={`New ${kind.title}`} title={project.setups[props.setup].name}>
+          <p className="sp-note">Fill in every field; the operation is added when you press Add.</p>
+        </Head>
+        <div className="sp-chips" role="list" aria-label="Geometry from the model">
+          {fromModel.flatMap((r) => (typeof sm === "string" ? [] : chipsOf(r, sm.transform))).map((c, i) => (
+            <span role="listitem" key={i}>
+              <Chip>{c.label}</Chip>
+            </span>
+          ))}
+        </div>
+        <SpecForm
+          id={`newop-${props.type}-${props.setup}-model`}
+          specs={specs}
+          values={initial}
+          submit="Add operation"
+          onCommit={(v) => addOperation(props.type, props.setup, props.after, v, fromModel)}
+        />
+      </div>
+    );
   const what = kind.pick ?? (kind.geometry === "circles" ? "circles" : "outlines");
   return (
     <div className="sp-insp">
@@ -555,6 +582,7 @@ function OpInspector({ id }: { id: number }) {
           <Button onClick={() => void deleteSelected({ kind: "ops", ids: [id] })}>Delete</Button>
         </div>
       </Head>
+      {opProblem(op) && <p className="sp-error">{opProblem(op)}</p>}
       {limits.length > 0 && <p className="sp-note sp-warn">Editing here resets: {limits.join("; ")}.</p>}
       <Tabs id={`op-${id}-tabs`} label="Operation settings" value={tab} onChange={setTab} tabs={OP_TABS.map((t) => ({ value: t, label: t }))} />
       <div id={`op-${id}-tabs-panel`} role="tabpanel" aria-labelledby={`op-${id}-tabs-${tab}`} className="sp-tabpanel">
@@ -575,11 +603,15 @@ function OpInspector({ id }: { id: number }) {
         )}
         {tab === "Geometry" && (
           <div className="sp-geom">
+            {kind.geometry !== "none" && <ModelGeometry op={op} setup={f.setup} />}
             {kind.geometry === "none" ? (
               <p className="sp-note">None needed: faces the whole stock outline.</p>
             ) : (
               <>
-                <p className={op.geometry_refs.length ? "sp-note" : "sp-note sp-warn"}>
+                {(op.model_refs?.length ?? 0) > 0 && !op.geometry_refs.length && (
+                  <Label as="h3">From the drawing</Label>
+                )}
+                <p className={op.geometry_refs.length || op.model_refs?.length ? "sp-note" : "sp-note sp-warn"}>
                   {op.geometry_refs.length
                     ? `${op.geometry_refs.length} profile(s): ${op.geometry_refs.map((r) => `#${r}`).join(", ")}.`
                     : `No geometry yet.`}{" "}

@@ -64,15 +64,13 @@ pub fn engrave(
             tool.number
         )));
     }
-    let h = resolve_heights(&heights_with_depth(&c.heights, depth), ctx.setup)?;
+    let h = resolve_heights(&heights_with_depth(&c.heights, depth), ctx, c)?;
     let zs = levels(h.top, h.bottom, c.passes.max_stepdown)?;
     let linking = plain_linking(&c.linking, "Engrave", warnings);
 
     let mut paths = Vec::new();
-    for &id in &c.geometry_refs {
-        paths.push(profile_path(
-            ctx.project.profile(id).ok_or(OpError::UnknownProfile(id))?,
-        ));
+    for prof in &super::selection::selected(ctx, c)? {
+        paths.push(profile_path(prof));
     }
     let starts: Vec<_> = paths.iter().map(|(p, _)| p.start).collect();
     let mut linker = Linker::new(h, &tool.feeds, &linking, tool.radius());

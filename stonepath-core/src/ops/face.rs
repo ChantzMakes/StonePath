@@ -29,13 +29,13 @@ pub fn face(ctx: &OpCtx, op: &FaceOp, warnings: &mut Vec<String>) -> Result<Tool
     if op.overhang.is_nan() || op.overhang < 0.0 {
         return Err(OpError::Invalid("overhang must be ≥ 0".into()));
     }
-    if !c.geometry_refs.is_empty() {
+    if !c.geometry_refs.is_empty() || !c.model_refs.is_empty() {
         warnings.push("Face follows the stock outline; the selected geometry is ignored".into());
     }
     if !matches!(c.linking.ramp, Ramp::Plunge) {
         warnings.push("ramp entry is used by 2D Pocket only; facing plunges".into());
     }
-    let h = resolve_heights(&c.heights, ctx.setup)?;
+    let h = resolve_heights(&c.heights, ctx, c)?;
     let floor = h.bottom + p.stock_to_leave_floor;
     if floor >= h.top {
         return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));

@@ -29,6 +29,8 @@ export class SimMesh {
   private wallPos: Float32Array;
   private topColor = tokenColor(SIM_TOP);
   private deepColor = tokenColor(SIM_DEEP);
+  /** Stock against the model per cell (sim − model, mm), while compared. */
+  private compare: Float32Array | null = null;
 
   constructor(info: SimInfo) {
     this.info = info;
@@ -95,6 +97,11 @@ export class SimMesh {
         c.copy(this.topColor).lerp(this.deepColor, Math.min(1, Math.max(0, (top - v) / span)));
         c.toArray(this.col, k);
       }
+    // The stock changed: a comparison made before no longer holds.
+    if (this.compare) {
+      this.compare = null;
+      this.recolor();
+    }
     const g = this.top.geometry;
     g.attributes.position.needsUpdate = true;
     g.attributes.color.needsUpdate = true;
@@ -102,15 +109,31 @@ export class SimMesh {
     if (r.i0 === 0 || r.j0 === 0 || r.i1 === nx || r.j1 === this.info.ny) this.updateWalls();
   }
 
-  /** Theme changed: recolour the surface from the heights it shows. */
+  /** Colour the surface by a comparison with the model (`delta` per cell:
+   *  above 0 leftover, below 0 a gouge, 0 matches), or by height again. */
+  setCompare(delta: Float32Array | null) {
+    this.compare = delta && delta.length === this.info.nx * this.info.ny ? delta : null;
+    this.recolor();
+  }
+
+  get comparing(): boolean {
+    return this.compare !== null;
+  }
+
+  /** Theme changed (or the comparison): recolour from what is shown. */
   recolor() {
     this.topColor = tokenColor(SIM_TOP);
     this.deepColor = tokenColor(SIM_DEEP);
     const { top, bottom } = this.info;
     const span = Math.max(top - bottom, 1e-6);
     const c = new THREE.Color();
+    const d = this.compare;
+    const [left, gouge, ok] = [tokenColor(TOKENS.leftover), tokenColor(TOKENS.gouge), tokenColor(TOKENS.matches)];
     for (let k = 0; k < this.pos.length; k += 3) {
-      c.copy(this.topColor).lerp(this.deepColor, Math.min(1, Math.max(0, (top - this.pos[k + 2]) / span)));
+      if (d) {
+        const v = d[k / 3];
+        c.copy(v > 0 ? left : v < 0 ? gouge : ok);
+      } else c.copy(this.topColor).lerp(this.deepColor, Math.min(1, Math.max(0, (top - this.pos[k + 2]) / span)));
       c.toArray(this.col, k);
     }
     this.top.geometry.attributes.color.needsUpdate = true;

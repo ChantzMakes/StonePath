@@ -37,6 +37,9 @@ inspector that edit it. M2 redesign step 2; decisions D49–D53.
 | `Inspector.tsx` | Properties of the selection: setup (WCS picker, stock, post), tool (shape, feeds), operation (tabs Tool · Geometry · Heights · Passes · Linking, heights diagram), and the forms for a new setup, tool or operation. |
 | `placement.ts` | How a setup holds a 3D model: `place` (orientation → 4×4 transform and placed box), `stockFor` / `stockModeError` (relative or fixed stock), `makePlacement`. |
 | `ModelPanels.tsx` | The model inspector, the Models list with Import, and a setup's Model section (model, which way up, Pick top face, stock); `pickWcsPoint`. |
+| `modelgeom.ts` | Step 4 (D54): operations on 3D model geometry. Geometry slots per operation type, chips ("Face 14 · Z −6.000 mm"), picking into a slot (a plain click toggles, Shift adds, Ctrl removes), Find features suggestions, and Replace model… (`applyReplacement`: place again, find every selection again, one command). |
+| `ModelGeometry.tsx` | The Geometry tab's model section: a slot per kind with its chips. Select in view limits the view's picking to that kind and shows the hint until Done or Esc; Take silhouette and Take section for selections taken whole. |
+| `FindFeatures.tsx` | Model ▸ Find features…: the stepped pocket (each floor), holes by diameter and the outline. Create operation opens the new-operation form with the selection filled in and nothing invented. |
 | `bridge.ts` | Hooks into the not-yet-ported `legacy.ts` (DXF import, tool library, simulation, framing a move; `pickProfile` for clicks on drawing outlines), filled in when it starts. |
 
 ## Rules
@@ -45,5 +48,8 @@ inspector that edit it. M2 redesign step 2; decisions D49–D53.
 - A new operation is added only when its form is complete: depths, stepovers and the like
   have no defaults to invent, and a blank number would not load.
 - Nothing regenerates by itself unless Auto-generate is on.
-- Tests: `store.test.ts` (undo of 20 edits, what marks what), `m1_rebuild.test.ts` (the M1
+- A selection on a model that Replace model… can't find makes its operation Error at once
+  (`status.ts` `opProblem`), with what to do; it is never dropped silently.
+- Tests: `modelgeom.test.ts` (chips, slot toggling, suggestions, heights from the
+  selection, Error for a missing selection, the commands), `store.test.ts` (undo of 20 edits, what marks what), `m1_rebuild.test.ts` (the M1
   fixture rebuilt through the forms equals the fixture), `paths.test.ts`.

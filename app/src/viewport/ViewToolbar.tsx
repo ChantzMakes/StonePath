@@ -1,5 +1,6 @@
 // The viewport toolbar (selection filter, projection, fit, simulate) and the
-// move-kind legend (each kind can be hidden; leads and ramps included).
+// move-kind legend (each kind can be hidden; leads and ramps included; "All
+// paths" shows every operation's toolpaths while some are selected).
 
 import { MOVE_KINDS } from "../model";
 import { legacy } from "../project/bridge";
@@ -40,8 +41,14 @@ export function ViewToolbar() {
 export function MoveLegend() {
   const hidden = useView((s) => s.hiddenKinds);
   const setKindVisible = useView((s) => s.setKindVisible);
+  const showAll = useView((s) => s.showAllPaths);
+  const setShowAll = useView((s) => s.setShowAllPaths);
   return (
     <div className="sp-view-legend" role="group" aria-label="Moves shown">
+      <label className="legend" title="Show every operation's toolpaths, not only the selected ones'">
+        <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+        All paths
+      </label>
       {MOVE_KINDS.map((k) => (
         <label key={k} className="legend">
           <input type="checkbox" checked={!hidden.includes(k)} onChange={(e) => setKindVisible(k, e.target.checked)} />

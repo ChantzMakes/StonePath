@@ -8,12 +8,13 @@
 //!
 //! Kept out of `stonepath-core`, which stays free of file formats and C++.
 
+pub mod derive;
 pub mod formats;
 pub mod mesh;
 #[cfg(feature = "step")]
 pub mod step;
 
-pub use mesh::{Bbox, DisplayMesh, TriMesh};
+pub use mesh::{Bbox, DisplayMesh, ModelGeom, TriMesh};
 use serde::{Deserialize, Serialize};
 use stonepath_core::geom::P3;
 pub use stonepath_core::model::{Box3, ModelKind};
@@ -56,6 +57,9 @@ pub struct ModelInfo {
 pub struct Imported {
     pub info: ModelInfo,
     pub mesh: DisplayMesh,
+    /// The geometry the display mesh was built from, for deriving machining
+    /// geometry ([`derive`]).
+    pub geom: ModelGeom,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -150,7 +154,8 @@ pub fn import_with_progress(
     stage("Finding faces and edges");
     mesh.weld();
     let bbox = mesh.bbox().ok_or(ImportError::Empty)?;
-    let display = mesh::display_from_mesh(&mesh);
+    let geom = mesh::geom_from_mesh(&mesh);
+    let display = geom.display();
     Ok(Imported {
         info: ModelInfo {
             name: name.to_string(),
@@ -164,6 +169,7 @@ pub fn import_with_progress(
             triangle_count: display.triangle_count(),
         },
         mesh: display,
+        geom,
     })
 }
 

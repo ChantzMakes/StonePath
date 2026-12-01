@@ -5,6 +5,7 @@
 
 import type { FieldSpec, RawValues, Values } from "../forms";
 import {
+  DEPTH_FROM,
   contourFormLimitations,
   contourFromValues,
   contourToValues,
@@ -729,6 +730,8 @@ const TAB_OF: Record<string, OpTab> = {
   filter_max: "Geometry",
   overhang: "Geometry",
   depth: "Heights",
+  depth_from: "Heights",
+  depth_below: "Heights",
   engrave_depth: "Heights",
   tip_offset: "Heights",
   clearance: "Heights",
@@ -759,4 +762,51 @@ export function fieldsOn(specs: FieldSpec[], tab: OpTab): FieldSpec[] {
 /** The editable kind of an operation (all ten types are editable). */
 export function kindOf(op: Operation): OpKind | null {
   return isEditable(op.type) ? OP_KINDS[op.type] : null;
+}
+
+// ----------------------------------------------- model geometry (step 4) ----
+
+/** Whether forms offer "Bottom from" (a model is imported, or an operation
+ *  already measures its bottom from something other than the model top). */
+function offersDepthFrom(p: Project): boolean {
+  return (p.models?.length ?? 0) > 0 || p.setups.some((s) => s.operations.some((o) => o.heights.bottom.from !== "ModelTop"));
+}
+
+/** Put "Bottom from" before a form's depth: the depth below the model top as
+ *  before, or an offset from the selected face, model bottom or hole. */
+export function withDepthFrom(specs: FieldSpec[], p: Project, holes: boolean): FieldSpec[] {
+  const i = specs.findIndex((s) => s.key === "depth");
+  if (i < 0 || !offersDepthFrom(p)) return specs;
+  const depth = specs[i];
+  const fromTop = (r: RawValues) => (r.depth_from ?? "ModelTop") === "ModelTop";
+  const was = depth.when;
+  const from: FieldSpec = {
+    key: "depth_from",
+    label: "Bottom from",
+    type: "select",
+    options: DEPTH_FROM.filter(([k]) => holes || (k !== "HoleTop" && k !== "HoleBottom")),
+    hint: "Selected face: the height of the face picked on the Geometry tab. Hole top and bottom: each hole's own.",
+  };
+  const below: FieldSpec = {
+    key: "depth_below",
+    label: "Offset below it",
+    type: "number",
+    unit: "mm",
+    hint: "0 = at it, negative = above it",
+    when: (r) => !fromTop(r) && (!was || was(r)),
+  };
+  return [...specs.slice(0, i), from, { ...depth, when: (r) => fromTop(r) && (!was || was(r)) } as FieldSpec, below, ...specs.slice(i + 1)];
+}
+
+for (const [type, k] of Object.entries(OP_KINDS) as [EditableType, OpKind][]) {
+  const specs = k.specs;
+  const build = k.build;
+  const holes = type === "Drill" || type === "Bore";
+  k.specs = (p) => withDepthFrom(specs(p), p, holes);
+  // Form values don't hold model selections: keep the edited op's.
+  k.build = (v, refs, base) => {
+    const op = build(v, refs, base);
+    if (base?.model_refs?.length) op.model_refs = structuredClone(base.model_refs);
+    return op;
+  };
 }

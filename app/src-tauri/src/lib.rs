@@ -147,6 +147,11 @@ fn sim_start(project: Project, setup: usize) -> Result<api::SimInfo, String> {
 }
 
 #[tauri::command]
+fn sim_compare(args: api::CompareArgs) -> Result<api::WireComparison, String> {
+    api::sim_compare(&args)
+}
+
+#[tauri::command]
 fn sim_seek(t: f64) -> Result<api::WireFrame, String> {
     api::sim_seek(t)
 }
@@ -283,6 +288,28 @@ async fn pick_model(app: AppHandle) -> Result<Option<String>, String> {
     Ok(Some(to_path(f)?.display().to_string()))
 }
 
+/// A selection on a model → the reference an operation stores (step 4).
+#[tauri::command]
+fn model_derive(args: models::DeriveArgs) -> Result<stonepath_core::model::GeometryRef, String> {
+    models::derive(args)
+}
+
+/// "Find features": suggestions only.
+#[tauri::command]
+fn model_features(
+    args: models::FeaturesArgs,
+) -> Result<Vec<stonepath_model::derive::Feature>, String> {
+    models::features(args)
+}
+
+/// Find selections again on a replacement model.
+#[tauri::command]
+fn model_resolve(
+    args: models::ResolveArgs,
+) -> Result<Vec<stonepath_core::model::GeometryRef>, String> {
+    models::resolve(args)
+}
+
 #[tauri::command]
 fn model_import_start(args: models::StartArgs) -> u64 {
     models::start(args)
@@ -325,7 +352,11 @@ pub fn run() {
             pick_model,
             model_import_start,
             model_import_status,
-            model_mesh
+            model_mesh,
+            model_derive,
+            model_features,
+            model_resolve,
+            sim_compare
         ])
         .run(tauri::generate_context!())
         .expect("error while running StonePath");

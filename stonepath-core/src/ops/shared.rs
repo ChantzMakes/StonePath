@@ -4,7 +4,8 @@ use super::{OpCtx, OpError, z_levels};
 use crate::geom::{P2, Path2, fit_polyline, fit_ring, point_in_ring, signed_area, tol};
 use crate::link::{Entry, Linker};
 use crate::model::{
-    HeightRef, Heights, Lead, Linking, OpCommon, Profile, Project, Ramp, Shape, Tool,
+    HeightRef, Heights, Lead, Linking, OpCommon, Profile, ProfileSource, Project, Ramp, Shape,
+    Tool,
 };
 use crate::toolpath::{MoveKind, Seg};
 
@@ -26,10 +27,7 @@ pub(super) fn tool_for<'a>(ctx: &OpCtx<'a>, c: &OpCommon) -> Result<&'a Tool, Op
 }
 
 pub(super) fn need_geometry(c: &OpCommon) -> Result<(), OpError> {
-    if c.geometry_refs.is_empty() {
-        return Err(OpError::Invalid("no geometry selected".into()));
-    }
-    Ok(())
+    super::selection::need_geometry(c)
 }
 
 /// The op's linking without leads or ramps, warning when they were set:
@@ -89,9 +87,18 @@ pub(super) fn profile_path(prof: &Profile) -> (Path2, bool) {
     }
 }
 
-/// True if a closed profile lies inside an odd number of the project's
-/// other closed profiles (a hole in the part).
-pub(super) fn is_hole(prof: &Profile, project: &Project) -> bool {
+/// True if a closed profile is a hole in the part: a hole picked on a model,
+/// or a profile inside an odd number of the other closed profiles (of the
+/// drawing, or for profiles from a model, of the operation's `selected`).
+pub(super) fn is_hole(prof: &Profile, project: &Project, selected: &[Profile]) -> bool {
+    if prof.hole.is_some() {
+        return true;
+    }
+    let others: &[Profile] = if prof.source == ProfileSource::Dxf {
+        &project.geometry
+    } else {
+        selected
+    };
     let probe = match &prof.shape {
         Shape::Circle { center, radius } => *center + P2::new(*radius, 0.0),
         Shape::Polyline { points, .. } => match points.first() {
@@ -99,8 +106,7 @@ pub(super) fn is_hole(prof: &Profile, project: &Project) -> bool {
             None => return false,
         },
     };
-    let depth = project
-        .geometry
+    let depth = others
         .iter()
         .filter(|o| o.id != prof.id)
         .filter(|o| match &o.shape {

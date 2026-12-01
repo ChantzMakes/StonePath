@@ -3,7 +3,7 @@
 // first when it destroys something.
 
 import type { Values } from "../forms";
-import type { Project } from "../model";
+import type { GeometryRef, Project } from "../model";
 import { confirmDelete } from "../ui/Dialog";
 import { attempt, toast } from "../ui/toast";
 import {
@@ -63,7 +63,13 @@ export function newOperation(type: EditableType, setup: number, after?: number) 
 
 /** Add the operation a filled new-operation form describes, on the
  *  profiles picked in the view. Returns an error to show, or null. */
-export function addOperation(type: EditableType, setup: number, after: number | undefined, v: Values): string | null {
+export function addOperation(
+  type: EditableType,
+  setup: number,
+  after: number | undefined,
+  v: Values,
+  modelRefs: GeometryRef[] = [],
+): string | null {
   const s = st();
   const p = s.project;
   const kind = OP_KINDS[type];
@@ -71,8 +77,9 @@ export function addOperation(type: EditableType, setup: number, after: number | 
   const err = crossCheckHeights(vals, p) ?? kind.check?.(vals, p) ?? null;
   if (err) return err;
   if (!p.setups[setup]) return "That setup no longer exists";
-  const refs = kind.geometry === "none" ? [] : s.picked;
+  const refs = kind.geometry === "none" || modelRefs.length ? [] : s.picked;
   const op = kind.build(vals, refs);
+  if (modelRefs.length) op.model_refs = structuredClone(modelRefs);
   const i = after !== undefined ? p.setups[setup].operations.findIndex((o) => o.id === after) : -1;
   const at = i >= 0 ? i + 1 : undefined;
   let made = 0;
@@ -85,7 +92,7 @@ export function addOperation(type: EditableType, setup: number, after: number | 
   );
   if (!ok) return "Not added";
   st().select({ kind: "ops", ids: [made] });
-  if (kind.geometry !== "none" && !refs.length) toast(`Pick the ${kind.pick ?? "outlines"} in the view on the Geometry tab`);
+  if (kind.geometry !== "none" && !refs.length && !modelRefs.length) toast(`Pick the ${kind.pick ?? "outlines"} in the view on the Geometry tab`);
   return null;
 }
 

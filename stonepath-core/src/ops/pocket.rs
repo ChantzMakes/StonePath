@@ -17,7 +17,7 @@ use crate::geom::{
     point_in_region, point_in_ring, ring_edges, segment_in_region, signed_area, tol,
 };
 use crate::link::{CutLoop, Entry, Linker, order_points};
-use crate::model::{CutDirection, Operation, PocketOp, Project, Ramp, Shape};
+use crate::model::{CutDirection, Operation, PocketOp, Profile, Ramp, Shape};
 use crate::toolpath::Toolpath;
 
 const EPS: f64 = tol::POINT_EQ_TOL;
@@ -48,7 +48,7 @@ pub fn pocket(ctx: &OpCtx, op: &PocketOp, warnings: &mut Vec<String>) -> Result<
     if op.smoothing {
         warnings.push("smoothing is not implemented yet; rings are cut as offset".into());
     }
-    let h = resolve_heights(&c.heights, ctx.setup)?;
+    let h = resolve_heights(&c.heights, ctx, c)?;
     let floor = h.bottom + p.stock_to_leave_floor;
     if floor >= h.top {
         return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));
@@ -56,7 +56,7 @@ pub fn pocket(ctx: &OpCtx, op: &PocketOp, warnings: &mut Vec<String>) -> Result<
     let zs = z_levels(h.top, floor, p.max_stepdown, true)?;
     let z_final = *zs.last().unwrap();
 
-    let region = pocket_region(ctx.project, &c.geometry_refs)?;
+    let region = pocket_region(&super::selection::selected(ctx, c)?)?;
     let wall = tool.radius() + p.stock_to_leave_wall;
     let finish_allow = p.finishing_passes as f64 * p.finishing_stepover;
     let mut level0 = offset(&region, -(wall + finish_allow), Join::Round);
@@ -167,8 +167,8 @@ fn rest_material(
         }
         let (Some(t), Ok(hp), Ok(reg)) = (
             ctx.project.tool(pc.tool_id),
-            resolve_heights(&pc.heights, ctx.setup),
-            pocket_region(ctx.project, &pc.geometry_refs),
+            resolve_heights(&pc.heights, ctx, pc),
+            super::selection::selected(ctx, pc).and_then(|s| pocket_region(&s)),
         ) else {
             continue;
         };
@@ -210,13 +210,13 @@ fn check_ramp(r: &Ramp) -> Result<(), OpError> {
 
 /// The area to clear: selected closed profiles, where a profile inside an
 /// odd number of others is an island. Normalized rings.
-pub fn pocket_region(project: &Project, refs: &[u32]) -> Result<Vec<Ring>, OpError> {
-    if refs.is_empty() {
+pub fn pocket_region(profiles: &[Profile]) -> Result<Vec<Ring>, OpError> {
+    if profiles.is_empty() {
         return Err(OpError::Invalid("no geometry selected".into()));
     }
     let mut rings: Vec<Ring> = Vec::new();
-    for &id in refs {
-        let prof = project.profile(id).ok_or(OpError::UnknownProfile(id))?;
+    for prof in profiles {
+        let id = prof.id;
         let mut ring = match &prof.shape {
             Shape::Circle { center, radius } => {
                 let mut pts = Path2::circle(*center, *radius, 0.0, false).flatten(tol::CHORD_TOL);

@@ -264,3 +264,24 @@ fn unknown_tool_is_an_error() {
         SimError::UnknownTool(2)
     );
 }
+
+#[test]
+fn comparing_with_the_model_finds_leftover_and_gouges() {
+    let mut hm = HeightMap::from_stock(&stock(), 1.0);
+    let n = hm.nx * hm.ny;
+    // Model: a flat top 2 below the stock top, absent in the last cell.
+    let mut model: Vec<Option<f64>> = vec![Some(hm.top - 2.0); n];
+    model[n - 1] = None;
+    // Cut cell 0 exactly to the model, cell 1 too deep, leave the rest.
+    hm.z[0] = hm.top - 2.0 + tol::SIM_CHECK_TOL / 2.0;
+    hm.z[1] = hm.top - 2.5;
+    let bottom = hm.top - 10.0;
+    hm.z[n - 1] = bottom;
+    let c = compare(&hm, &model, bottom);
+    assert_eq!(c.delta[0], 0.0);
+    assert!((c.delta[1] + 0.5).abs() < 1e-6);
+    assert_eq!(c.delta[n - 1], 0.0, "no model, cut to the bottom");
+    assert_eq!(c.gouge_cells, 1);
+    assert_eq!(c.leftover_cells, n - 3);
+    assert!((c.max_leftover - 2.0).abs() < 1e-9 && (c.max_gouge - 0.5).abs() < 1e-9);
+}

@@ -4,12 +4,19 @@
 //! once; the UI polls `status` for the stage it is in ("Triangulating", …)
 //! and, when done, the model's [`ModelInfo`]. The display mesh comes from
 //! `mesh` as one binary buffer (`DisplayMesh::encode`), not JSON.
+//!
+//! Step 4: each import also analyses the model's faces, holes and outline
+//! ([`Analysis`]) and keeps it by file hash, so selections on the model
+//! (`derive`), "Find features" (`features`) and re-finding selections after
+//! "Replace model…" (`resolve`) don't read the file again.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use stonepath_core::model::{GeometryKind, GeometryRef};
+use stonepath_model::derive::{self, Analysis, Feature};
 use stonepath_model::{AssumeUnits, ModelInfo};
 
 /// Where the model comes from.
@@ -125,7 +132,106 @@ fn run(args: &StartArgs, status: &Mutex<ImportStatus>) -> Result<(ModelInfo, Vec
     let stage = |s: &'static str| status.lock().unwrap().stage = s;
     let m = stonepath_model::import_with_progress(&name, &bytes, args.units, &stage)
         .map_err(|e| e.to_string())?;
+    stage("Finding faces and holes");
+    keep_analysis(&m.info.hash, Analysis::new(&m.geom, m.info.kind));
     Ok((m.info, m.mesh.encode()))
+}
+
+// ------------------------------------------------------------ analyses ----
+
+/// Analyses by model hash, oldest first.
+static ANALYSES: Mutex<Vec<(String, Arc<Analysis>)>> = Mutex::new(Vec::new());
+/// Models kept analysed (a project rarely has more).
+const KEEP_ANALYSES: usize = 8;
+
+fn keep_analysis(hash: &str, a: Analysis) {
+    let mut v = ANALYSES.lock().unwrap();
+    v.retain(|(h, _)| h != hash);
+    if v.len() >= KEEP_ANALYSES {
+        v.remove(0);
+    }
+    v.push((hash.to_string(), Arc::new(a)));
+}
+
+fn analysis(hash: &str) -> Result<Arc<Analysis>, String> {
+    ANALYSES
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(h, _)| h == hash)
+        .map(|(_, a)| a.clone())
+        .ok_or_else(|| "This model isn't loaded. Reload the project or import the model again.".into())
+}
+
+/// A setup's placement transform (model → setup, column-major 4×4).
+pub type Transform = [f64; 16];
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeriveArgs {
+    pub hash: String,
+    pub model_id: u32,
+    pub kind: GeometryKind,
+    #[serde(default)]
+    pub ids: Vec<u32>,
+    pub transform: Transform,
+}
+
+/// Turn a selection on a model into the reference an operation stores.
+pub fn derive(a: DeriveArgs) -> Result<GeometryRef, String> {
+    let an = analysis(&a.hash)?;
+    derive::derive(&an, a.model_id, &a.hash, &a.kind, &a.ids, &a.transform).map_err(|e| e.0)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FeaturesArgs {
+    pub hash: String,
+    pub transform: Transform,
+}
+
+/// What the placed model suggests machining. Creates nothing.
+pub fn features(a: FeaturesArgs) -> Result<Vec<Feature>, String> {
+    Ok(derive::find_features(&*analysis(&a.hash)?, &a.transform))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResolveItem {
+    #[serde(rename = "ref")]
+    pub r: GeometryRef,
+    /// The placement of the setup the operation is in.
+    pub transform: Transform,
+    /// What the selection is, for the message ("Pocket floor").
+    pub what: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResolveArgs {
+    /// The replacement model (already imported).
+    pub hash: String,
+    /// Its file name, for the message.
+    pub name: String,
+    pub items: Vec<ResolveItem>,
+}
+
+/// Find each selection again on a replacement model. Ones that can't be
+/// found come back with `missing` set; the op then shows Error.
+pub fn resolve(a: ResolveArgs) -> Result<Vec<GeometryRef>, String> {
+    let an = analysis(&a.hash)?;
+    Ok(a.items
+        .iter()
+        .map(|i| derive::resolve(&an, &i.r, &i.transform, &a.hash, &a.name, &i.what))
+        .collect())
+}
+
+/// The model's top surface on a grid (for the simulation comparison).
+pub fn top_surface(
+    hash: &str,
+    t: &Transform,
+    origin: stonepath_core::geom::P2,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+) -> Result<Vec<Option<f64>>, String> {
+    Ok(derive::top_surface(&*analysis(hash)?, t, origin, cell, nx, ny))
 }
 
 fn job<T>(id: u64, f: impl FnOnce(&Job) -> Result<T, String>) -> Result<T, String> {
@@ -182,6 +288,59 @@ mod tests {
         assert_eq!(info.name, "block.stl");
         assert_eq!(info.bbox.max.x, 80.0);
         assert_eq!(&mesh(id).unwrap()[..4], b"SPM1");
+    }
+
+    const TOP_AT_0: Transform = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -20.0, 1.0,
+    ];
+
+    #[test]
+    fn an_imported_model_is_analysed_for_selections_and_features() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../stonepath-model/tests/fixtures/block.stl"
+        );
+        let id = start(StartArgs {
+            source: Source::Path { path: path.into() },
+            units: AssumeUnits::Mm,
+        });
+        let info = wait(id).info.unwrap();
+        let f = features(FeaturesArgs {
+            hash: info.hash.clone(),
+            transform: TOP_AT_0,
+        })
+        .unwrap();
+        assert!(matches!(&f[0], Feature::Pocket { floors } if floors.len() == 2), "{f:?}");
+        let Feature::Pocket { floors } = &f[0] else { unreachable!() };
+        let r = derive(DeriveArgs {
+            hash: info.hash.clone(),
+            model_id: 3,
+            kind: GeometryKind::FaceArea,
+            ids: vec![floors[1].face],
+            transform: TOP_AT_0,
+        })
+        .unwrap();
+        assert_eq!((r.model_id, r.loops.len()), (3, 1));
+        let again = resolve(ResolveArgs {
+            hash: info.hash.clone(),
+            name: "block.stl".into(),
+            items: vec![ResolveItem {
+                r: r.clone(),
+                transform: TOP_AT_0,
+                what: "Pocket floor".into(),
+            }],
+        })
+        .unwrap();
+        assert_eq!(again[0].missing, None);
+        let e = derive(DeriveArgs {
+            hash: "nope".into(),
+            model_id: 3,
+            kind: GeometryKind::Silhouette,
+            ids: vec![],
+            transform: TOP_AT_0,
+        })
+        .unwrap_err();
+        assert!(e.contains("isn't loaded"), "{e}");
     }
 
     #[test]

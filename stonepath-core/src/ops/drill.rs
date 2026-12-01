@@ -8,11 +8,11 @@
 //! - Chip break: plunge `q` deeper each time with a short `retract` in
 //!   between.
 
-use super::{OpCtx, OpError, resolve_heights};
+use super::{HeightBasis, OpCtx, OpError, resolve_heights_with};
 use crate::geom::tol;
 use crate::link::{Linker, order_points};
 use crate::model::{DrillCycle, DrillOp, Shape};
-use crate::toolpath::{MoveKind, Seg, Toolpath};
+use crate::toolpath::{MoveKind, ResolvedHeights, Seg, Toolpath};
 
 const EPS: f64 = tol::POINT_EQ_TOL;
 
@@ -22,10 +22,9 @@ pub fn drill(ctx: &OpCtx, op: &DrillOp, warnings: &mut Vec<String>) -> Result<To
         .project
         .tool(c.tool_id)
         .ok_or(OpError::UnknownTool(c.tool_id))?;
-    if c.geometry_refs.is_empty() {
+    if c.geometry_refs.is_empty() && c.model_refs.is_empty() {
         return Err(OpError::Invalid("no geometry selected".into()));
     }
-    let h = resolve_heights(&c.heights, ctx.setup)?;
     let step = match op.cycle {
         DrillCycle::Simple => None,
         DrillCycle::Peck { q } | DrillCycle::ChipBreak { q, .. } if q > 0.0 => Some(q),
@@ -47,10 +46,10 @@ pub fn drill(ctx: &OpCtx, op: &DrillOp, warnings: &mut Vec<String>) -> Result<To
     }
 
     let mut holes = Vec::new();
+    let mut hole_heights = Vec::new();
     let mut not_circles = 0;
     let mut mismatched = 0;
-    for &id in &c.geometry_refs {
-        let prof = ctx.project.profile(id).ok_or(OpError::UnknownProfile(id))?;
+    for prof in &super::selection::selected(ctx, c)? {
         let Shape::Circle { center, radius } = prof.shape else {
             not_circles += 1;
             continue;
@@ -65,6 +64,12 @@ pub fn drill(ctx: &OpCtx, op: &DrillOp, warnings: &mut Vec<String>) -> Result<To
             mismatched += 1;
         }
         holes.push(center);
+        // A hole from a model has its own top and bottom (HoleTop / HoleBottom).
+        hole_heights.push(resolve_heights_with(
+            &c.heights,
+            ctx.setup,
+            &HeightBasis::of(prof),
+        )?);
     }
     if not_circles > 0 {
         warnings.push(format!(
@@ -83,11 +88,20 @@ pub fn drill(ctx: &OpCtx, op: &DrillOp, warnings: &mut Vec<String>) -> Result<To
         ));
     }
 
-    let depths = peck_depths(h.top, h.bottom, step);
+    // Travel heights clear every hole: the highest of each, the lowest bottom.
+    let h = hole_heights.iter().skip(1).fold(hole_heights[0], |a, b| ResolvedHeights {
+        clearance: a.clearance.max(b.clearance),
+        retract: a.retract.max(b.retract),
+        feed: a.feed.max(b.feed),
+        top: a.top.max(b.top),
+        bottom: a.bottom.min(b.bottom),
+    });
     let mut linker = Linker::new(h, &tool.feeds, &c.linking, tool.radius());
     let start = ctx.setup.stock.min_corner.xy();
     for i in order_points(&holes, start) {
         let p = holes[i];
+        let hh = hole_heights[i];
+        let depths = peck_depths(hh.top, hh.bottom, step);
         linker.travel(p);
         for (k, &d) in depths.iter().enumerate() {
             linker.cut_seg(MoveKind::Plunge, Seg::Line { to: p.with_z(d) });
@@ -95,13 +109,13 @@ pub fn drill(ctx: &OpCtx, op: &DrillOp, warnings: &mut Vec<String>) -> Result<To
                 break;
             }
             let up = match op.cycle {
-                DrillCycle::ChipBreak { retract, .. } => (d + retract).min(h.feed),
-                _ => h.feed,
+                DrillCycle::ChipBreak { retract, .. } => (d + retract).min(hh.feed),
+                _ => hh.feed,
             };
             linker.push(MoveKind::Retract, Seg::Line { to: p.with_z(up) }, None);
         }
         if op.dwell > 0.0 {
-            let at = p.with_z(h.bottom);
+            let at = p.with_z(hh.bottom);
             linker.push(MoveKind::Dwell, Seg::Dwell { at, secs: op.dwell }, None);
         }
     }
@@ -250,7 +264,7 @@ mod tests {
         let mut p = plate_project(vec![]);
         let pts = [(40.0, 25.0), (5.0, 5.0), (40.0, 5.0), (5.0, 25.0)];
         for (i, &(x, y)) in pts.iter().enumerate() {
-            p.geometry.push(Profile {
+            p.geometry.push(Profile { source: Default::default(), z: 0.0, hole: None,
                 id: 10 + i as u32,
                 layer: String::new(),
                 shape: Shape::Circle {

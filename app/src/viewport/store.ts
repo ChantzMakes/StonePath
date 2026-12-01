@@ -17,19 +17,31 @@ export type Hover =
   | { kind: "point"; model: number; point: P3 }
   | { kind: "profile"; id: number };
 
-/** A pick something is waiting for ("Pick top face", "Pick WCS point"):
- *  the next click of that kind goes to `done` instead of the selection. */
+/** A pick something is waiting for ("Pick top face", "Pick WCS point", an
+ *  operation's geometry slot): the next click of that kind goes to `done`
+ *  instead of the selection, and the view picks only that kind. */
 export interface PickRequest {
-  filter: "faces" | "points";
+  filter: PickFilter;
   /** Shown in the view while waiting. */
   prompt: string;
-  done(p: ModelPick): void;
+  /** Keep waiting after a pick (a geometry slot stays active until it is
+   *  closed or Esc is pressed). */
+  keep?: boolean;
+  /** `p` is the first pick; `all` has every pick of the click (a chain of
+   *  edges is several). Shift and Ctrl state for slots that add or remove. */
+  done(p: ModelPick, all: ModelPick[], mods: { add: boolean; remove: boolean }): void;
+  /** Called when the wait ends without `done` (Esc, another request). */
+  cancelled?(): void;
 }
 
 interface ViewState {
   filter: PickFilter;
   projection: Projection;
   hiddenKinds: MoveKind[];
+  /** Operations whose toolpaths are hidden (the eye in the tree). */
+  hiddenOps: number[];
+  /** Show every operation's toolpaths, not only the selected ones'. */
+  showAllPaths: boolean;
   /** The drawing's profiles as polylines (backend `outlines`). */
   outlines: Outline[];
   hover: Hover | null;
@@ -39,6 +51,8 @@ interface ViewState {
   setFilter(f: PickFilter): void;
   setProjection(p: Projection): void;
   setKindVisible(k: MoveKind, visible: boolean): void;
+  setOpPathVisible(id: number, visible: boolean): void;
+  setShowAllPaths(on: boolean): void;
   setOutlines(o: Outline[]): void;
   setHover(h: Hover | null): void;
   /** Wait for a pick (replacing any other wait), or stop waiting. */
@@ -49,6 +63,8 @@ export const useView = create<ViewState>((set, get) => ({
   filter: "faces",
   projection: "perspective",
   hiddenKinds: [],
+  hiddenOps: [],
+  showAllPaths: false,
   outlines: [],
   hover: null,
   request: null,
@@ -59,10 +75,16 @@ export const useView = create<ViewState>((set, get) => ({
     const h = get().hiddenKinds.filter((x) => x !== k);
     set({ hiddenKinds: visible ? h : [...h, k] });
   },
+  setOpPathVisible(id, visible) {
+    const h = get().hiddenOps.filter((x) => x !== id);
+    set({ hiddenOps: visible ? h : [...h, id] });
+  },
+  setShowAllPaths: (showAllPaths) => set({ showAllPaths }),
   setOutlines: (outlines) => set({ outlines }),
   setHover: (hover) => set({ hover }),
   requestPick(request) {
     const s = get();
+    if (s.request && s.request !== request) s.request.cancelled?.();
     const before = s.request ? s.filterBefore : s.filter;
     if (request) set({ request, filterBefore: before, filter: request.filter });
     else set({ request: null, filterBefore: null, filter: before ?? s.filter });

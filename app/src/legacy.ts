@@ -28,6 +28,7 @@ import { ask, confirmDelete } from "./ui/Dialog";
 import { attempt, errText, toast } from "./ui/toast";
 import { viewApi } from "./viewport/api";
 import { decodeHeights } from "./viewport/sim";
+import { canCompare, clearCompare, compareWithModel } from "./viewport/SimCompare";
 import { useView } from "./viewport/store";
 import { useModels } from "./models/store";
 
@@ -621,6 +622,7 @@ async function startSim() {
 
 function stopSim() {
   if (!S.sim) return;
+  clearCompare();
   S.sim = null;
   viewApi.setSim(null);
 }
@@ -715,6 +717,10 @@ function renderSimBar() {
     time,
     speed,
     op,
+    button("Compare with model", () => void compareWithModel(), {
+      disabled: !!canCompare(),
+      title: canCompare() ?? "Colour the stock: leftover, gouges and what matches the model, at this point of the program",
+    }),
     button("Close", () => {
       stopSim();
       render();

@@ -10,7 +10,7 @@
 // regenerates by itself unless the user turns Auto-generate on (generate.ts).
 
 import { create } from "zustand";
-import type { Estimate, Issue, P3, Project } from "../model";
+import type { Estimate, GeometryRef, Issue, P3, Project } from "../model";
 import { newProject } from "../model";
 import { findOp, withOpIds } from "./commands";
 import type { EditableType } from "./opkinds";
@@ -29,7 +29,15 @@ export type Selection =
    *  (added to the project only once the form is complete). */
   | { kind: "newtool" }
   | { kind: "newsetup" }
-  | { kind: "newop"; type: EditableType; setup: number; after?: number };
+  | { kind: "newop"; type: EditableType; setup: number; after?: number; from?: NewOpFrom };
+
+/** A new operation started from a model feature ("Create operation"): its
+ *  selections, and form values that follow from them (the name, what the
+ *  bottom is measured from). Nothing else is filled in. */
+export interface NewOpFrom {
+  refs: GeometryRef[];
+  values: Record<string, string | number>;
+}
 
 export interface Command {
   label: string;

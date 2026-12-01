@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import "./gallery.css";
 import { Splitter } from "../shell/Shell";
-import { AppBar, Button, Field, Label, Lockup, Panel, Seg, Spacer, StatusBadge, Tabs } from "../ui/components";
+import { AppBar, Button, Chip, Field, Label, Lockup, Panel, Seg, Spacer, StatusBadge, Tabs } from "../ui/components";
 import { DialogHost } from "../ui/Dialog";
 import { GcodeView } from "../ui/GcodeView";
 import { MenuHost } from "../ui/Menu";
@@ -110,6 +110,18 @@ function Components({ theme }: { theme: "dark" | "light" }) {
         <div className="gl-stack">
           <Field id={id("depth")} label="Depth" unit="mm" value={depth} onChange={setDepth} error={depthErr} />
           <Field id={id("feed")} label="Feed rate" unit="mm/min" value="1200" onChange={() => {}} hint="Placeholder — set for your material" />
+        </div>
+      </Section>
+
+      <Section title="Chip" readme="A selected face, edge or hole: mono label, × removes it. A selection that is gone has an alarm border and says Missing: in words.">
+        <div className="sp-chips">
+          <Chip removeLabel="Remove Face 14" onRemove={() => {}}>
+            Face 14 · Z −6.000 mm
+          </Chip>
+          <Chip removeLabel="Remove hole" onRemove={() => {}}>
+            Hole Ø8.000 · through · Z 0.000 mm to −20.000
+          </Chip>
+          <Chip problem="Pocket floor no longer found in bracket.step. Reselect the face.">Face 12 · Z −10.000 mm</Chip>
         </div>
       </Section>
 

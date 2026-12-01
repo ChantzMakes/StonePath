@@ -11,7 +11,7 @@ pub fn trace(ctx: &OpCtx, op: &TraceOp, warnings: &mut Vec<String>) -> Result<To
     let c = &op.common;
     let tool = tool_for(ctx, c)?;
     need_geometry(c)?;
-    let h = resolve_heights(&c.heights, ctx.setup)?;
+    let h = resolve_heights(&c.heights, ctx, c)?;
     let floor = h.bottom + c.passes.stock_to_leave_floor;
     if floor >= h.top {
         return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));
@@ -20,10 +20,8 @@ pub fn trace(ctx: &OpCtx, op: &TraceOp, warnings: &mut Vec<String>) -> Result<To
     let linking = plain_linking(&c.linking, "Trace", warnings);
 
     let mut paths = Vec::new();
-    for &id in &c.geometry_refs {
-        paths.push(profile_path(
-            ctx.project.profile(id).ok_or(OpError::UnknownProfile(id))?,
-        ));
+    for prof in &super::selection::selected(ctx, c)? {
+        paths.push(profile_path(prof));
     }
     let starts: Vec<_> = paths.iter().map(|(p, _)| p.start).collect();
     let mut linker = Linker::new(h, &tool.feeds, &linking, tool.radius());

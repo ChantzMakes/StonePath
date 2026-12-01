@@ -6,7 +6,7 @@
 //! sampled into segments that carry its number. So a click on the display
 //! mesh names a real B-rep face or edge.
 
-use crate::mesh::{Bbox, DisplayMesh, V3};
+use crate::mesh::{Bbox, ModelGeom, V3};
 use crate::{ImportError, Imported, ModelInfo, ModelKind, content_hash, step_units};
 use opencascade_sys::{
     b_rep, b_rep_adaptor, b_rep_mesh, gc_pnts, if_select, message, poly, step_control, top_abs,
@@ -36,7 +36,8 @@ pub fn import(
     std::fs::write(&path, bytes).map_err(|e| unreadable(&e.to_string()))?;
     let r = import_path(&path, stage);
     let _ = std::fs::remove_file(&path);
-    let (bbox, mesh) = r?;
+    let (bbox, geom) = r?;
+    let mesh = geom.display();
     Ok(Imported {
         info: ModelInfo {
             name: name.to_string(),
@@ -50,6 +51,7 @@ pub fn import(
             triangle_count: mesh.triangle_count(),
         },
         mesh,
+        geom,
     })
 }
 
@@ -65,7 +67,7 @@ fn shapes(
 fn import_path(
     path: &std::path::Path,
     stage: &dyn Fn(&'static str),
-) -> Result<(Bbox, DisplayMesh), ImportError> {
+) -> Result<(Bbox, ModelGeom), ImportError> {
     let mut reader = step_control::STEPControl_Reader_new();
     let status = step_control::read_step(reader.pin_mut(), path.to_string_lossy().to_string());
     if status != if_select::IFSelect_ReturnStatus::IFSelect_RetDone {
@@ -146,8 +148,15 @@ fn import_path(
 
     let bbox =
         Bbox::of(tris.iter().flatten().map(|&v| pos[v as usize])).ok_or(ImportError::Empty)?;
-    let face_count = faces.Extent() as u32;
-    let mut mesh = DisplayMesh::from_faces(&pos, &tris, &tri_face, face_count, &segs);
-    mesh.edge_count = edges.Extent() as u32;
-    Ok((bbox, mesh))
+    Ok((
+        bbox,
+        ModelGeom {
+            pos,
+            tris,
+            tri_face,
+            face_count: faces.Extent() as u32,
+            edges: segs,
+            edge_count: edges.Extent() as u32,
+        },
+    ))
 }

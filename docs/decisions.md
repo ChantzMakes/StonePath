@@ -672,3 +672,69 @@ operation has a numeric `id` (`OpCommon.id`):
   default so ordinary builds and CI stay fast; build the desktop app with
   `--features step` to read STEP files (without it, a STEP import says so and suggests
   STL or 3MF).
+
+## D54 — Machining geometry from 3D models (M2 redesign, step 4)
+
+- **Where derivation lives.** `stonepath-model::derive` analyses an imported model once
+  (`Analysis`: welded vertices, faces with their loops, holes, edges) and derives what a
+  selection gives. The app keeps one `Analysis` per file hash (`models.rs`), so picking,
+  Find features and Replace model never read the file again. The core crate only
+  machines what was derived and stays free of model code.
+- **Exact enough without OCCT surface types.** STEP triangulation nodes lie on the true
+  surface, so faces are classified geometrically from their triangles: planar when every
+  vertex is within `MODEL_FLAT_TOL` 0.01 mm of the area-weighted plane. A hole is an inner
+  loop of a flat face that drops away from it and fits a circle (Kåsa least squares,
+  every point within `CIRCLE_FIT_TOL` 0.005 mm, at least 6 points); its wall is flooded
+  over triangles perpendicular to the axis at that radius, its length is the deepest wall
+  point, and it is through when the faces closing the far end point on along the axis.
+  B-rep holes come out exact (Ø8.000 on the fixture). Mesh holes are marked
+  **approximate**, because the circle comes from the facets.
+- **Loops.** Each loop of a flat face is classified by the faces across its edges: the
+  wall **rises** (a pocket wall, or an island when it is an inner loop) or **drops** (an
+  opening: a hole, or a step down to a deeper floor). So a face picked as a pocket area
+  keeps rising inner loops as islands and leaves openings out. Stepped pockets are
+  floors linked through dropping openings (a deeper floor's centroid lies inside a
+  higher floor's opening).
+- **What a selection stores.** `GeometryRef` on `OpCommon::model_refs`: model id and
+  hash, kind (`FaceArea`, `FaceOutline`, `EdgeChain`, `Holes`, `Silhouette`,
+  `Section{z}`), ids, one signature per id, and the derived loops and holes. The project
+  therefore generates without the model file. Faces, edges and holes are stored in
+  **model coordinates**: core maps them through `setup.placement` when it generates, so
+  turning the model in its setup needs no re-derivation. The silhouette and sections
+  depend on the placement, so they are taken in setup coordinates and keep `taken_with`
+  (the transform). If the placement has changed since, generation says so ("…was taken
+  with the model placed differently. Reselect it.").
+- **Profiles from selections.** `ops::selection::selected` gives an op its DXF profiles
+  plus derived ones (`Profile::source` and `z`; ids from `DERIVED_ID_BASE`
+  0x4000_0000 + k × 0x1_0000 + n). Holes become circles carrying `HoleDepth` (bottom,
+  through, approximate).
+- **Heights.** `HeightFrom` gains `ModelBottom`, `HoleTop` and `HoleBottom`;
+  `Selection` (shown as "Selected face") is the selection's own Z (the lowest of its
+  profiles). Hole heights resolve per hole in Drill and Bore; their linking heights are
+  the highest over all holes (clearance, retract, feed, top) and the lowest for the
+  bottom. A pocket made from a face defaults its bottom to that face.
+- **Finding a selection again.** A signature is (normal, area, centroid of the outer loop)
+  for a face, (unit chord, length, midpoint) for an edge, and (axis, radius, start) for a
+  hole. On Replace model… each id is tried first and kept if its signature matches
+  (normal within 0.5°, position within 0.01 mm, size within 1e-3 relative); otherwise
+  the best-matching signature wins. Holes match from either end. Anything not found
+  keeps its old geometry and gets `missing`: "Pocket floor no longer found in
+  bracket.step. Reselect the face." The operation then shows Error at once (status.ts),
+  and generating it fails with the same message. Operations whose selections changed
+  show Needs regenerating; nothing regenerates by itself.
+- **Renumbering fixture.** OCCT numbers faces in the order the shell lists them,
+  whatever the build history (two build orders and a fuse-and-clean all gave the same
+  ids). So `block_renumbered.step` is `block.step` with its `CLOSED_SHELL` face list
+  reversed, as a re-export from another CAD can be.
+- **Find features suggests, never creates.** It lists stepped pockets (one floor each),
+  holes by diameter (open upward and vertical in the setup) and the outline. "Create
+  operation" opens the new-operation form with the selection and what the bottom is
+  measured from (the face, the hole bottoms, the model bottom, at offset 0) filled in.
+  The tool, depths, stepovers and feeds stay blank until typed.
+- **Simulate ▸ Compare with model.** `top_surface` samples the placed model's highest
+  point at each simulation cell centre; `sim::compare` gives sim − model per cell. Above
+  `SIM_CHECK_TOL` 0.02 mm it is leftover, below −0.02 mm a gouge; where there is no model,
+  any stock left above the stock bottom is leftover. Deltas cross the bridge as
+  base64 f32, like the simulation patches.
+- **Toolpath visibility.** Each operation has an eye in the tree. Selecting operations
+  shows only their paths; the toolbar's **All paths** shows the others again, dimmed.

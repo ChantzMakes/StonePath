@@ -1,5 +1,40 @@
 # Changelog
 
+## M2 redesign, step 4 — 2.5D machining geometry from 3D models (2026-12-01)
+
+- **Geometry from the model** (`stonepath-model::derive`): flat faces as pocket floors,
+  face outlines, edge chains, holes (diameter, through or blind, top and bottom), the
+  silhouette from above and a section at any Z, all in setup coordinates.
+- **Selections keep their identity.** Each one is stored on the operation with a
+  signature (normal, size and centroid) as well as the face ids, so it is found again
+  when the ids change.
+- **Replace model…** (model menu and inspector) re-imports a changed file and resolves
+  every selection again, all as one undoable edit. A selection that has gone puts its
+  operation in **Error** with what to do, e.g. "Pocket floor no longer found in
+  bracket.step. Reselect the face." Nothing regenerates by itself.
+- **Heights from the model:** Bottom from can now be the selection, the model bottom,
+  the hole top or the hole bottom (the last two for Drill and Bore only). The option
+  shows once a project has a model.
+- **Geometry tab:** one slot per kind the operation takes (Floor faces, Holes,
+  Silhouette, Section…), with chips for what is selected.
+  - Select in view limits picking to that kind and shows a hint. A plain click
+    toggles, Shift adds, Ctrl removes, and Esc or Done closes the slot.
+  - Chips name what they hold, e.g. "Face 14 · Z −6.000 mm" or "Hole Ø8.000 · through ·
+    Z 0.000 mm to −20.000".
+- **Find features…** (model menu and inspector) lists the pockets (a stepped pocket
+  with each floor), the holes grouped by diameter, and the outline. It only suggests:
+  "Create operation" opens the new-operation form with the selection and Bottom from
+  filled in. The tool, depths, stepovers and feeds stay blank.
+- **Toolpath visibility:**
+  - Each operation in the tree has an eye that hides its toolpaths.
+  - With operations selected, only their toolpaths show. **All paths** in the move
+    legend shows the rest again.
+- **Simulate ▸ Compare with model:** colours the simulated stock against the model.
+  - Leftover shows in `hold`, gouges in `alarm` and matching areas in `run`.
+  - A legend gives each colour's cell count and largest depth (e.g. "Gouges: none").
+  - Playing on marks the comparison out of date and offers Compare again.
+- Decision D54 records how selections are stored and resolved.
+
 ## M2 redesign, step 3 — 3D model import and viewport (2026-11-30)
 
 - **Import 3D models** (File ▸ Import model…, or Import model… in the Models inspector):

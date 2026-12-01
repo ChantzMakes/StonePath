@@ -10,7 +10,9 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { ModelRef, Project, Tool } from "../model";
-import { importModel } from "../models/importer";
+import { importModel, replaceModelFile } from "../models/importer";
+import { openFindFeatures } from "./FindFeatures";
+import { useView } from "../viewport/store";
 import { useModels, type ModelEntry } from "../models/store";
 import { openMenu, type MenuEntry } from "../ui/Menu";
 import { attempt } from "../ui/toast";
@@ -194,6 +196,7 @@ export function FeatureTree({ name }: { name: string }) {
   const gen = useProject((s) => s.gen);
   const job = useProject((s) => s.job);
   const outlinesHidden = useProject((s) => s.outlinesHidden);
+  const hiddenOps = useView((s) => s.hiddenOps);
   const loaded = useModels((s) => s.entries);
   const current = job?.current ?? null;
   const st = useMemo(() => allStatuses(project, gen, new Set(current ? [current] : [])), [project, gen, current]);
@@ -325,6 +328,9 @@ export function FeatureTree({ name }: { name: string }) {
     } else if (r.kind === "model") {
       const m = p.models?.find((x) => x.id === r.modelId);
       items.push(
+        { label: "Find features…", onSelect: () => m && void openFindFeatures(m.id) },
+        { label: "Replace model…", onSelect: () => m && void replaceModelFile(m.id) },
+        "separator",
         { label: "Import model…", onSelect: () => void importModel() },
         { label: "Show in view", checked: !!m?.visible, onSelect: () => m && toggleModel(m) },
         "separator",
@@ -501,6 +507,13 @@ export function FeatureTree({ name }: { name: string }) {
                 <span className="ss-tree-name">{r.label}</span>
               )}
               {r.meta && editing !== r.key && <span className="ss-tree-meta">{r.meta}</span>}
+              {r.kind === "op" && (
+                <EyeButton
+                  shown={!hiddenOps.includes(r.opId!)}
+                  what={`the toolpaths of ${r.label}`}
+                  onToggle={() => useView.getState().setOpPathVisible(r.opId!, hiddenOps.includes(r.opId!))}
+                />
+              )}
               {r.kind === "model" && (
                 <EyeButton
                   shown={!!project.models?.find((m) => m.id === r.modelId)?.visible}

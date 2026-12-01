@@ -86,8 +86,7 @@ const faceArea = (page: Page, model: number, face: number) =>
 /** The model's drawn transform in the view. */
 const drawnMatrix = (page: Page, model: number) =>
   page.evaluate(async (id) => {
-    const { pickingForTests } = await import("/src/viewport/Viewport.tsx");
-    const o = pickingForTests.registry.models.get(id);
+    const o = (window as any).__stonepathRegistry.models.get(id);
     o.mesh.updateWorldMatrix(true, false);
     return Array.from(o.mesh.matrixWorld.elements as number[]);
   }, model);

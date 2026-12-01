@@ -72,6 +72,27 @@ Forms use `SpecForm` (`src/ui/SpecForm.tsx`) with the `ss-field` layout above.
   labelled in work Z; lines use `ink-muted`, the stock `surface-sunken` and `line-strong`.
 - Placeholder feeds carry the hint "Placeholder — set for your material".
 
+## Chip (`ss-chip`)
+
+A selected face, edge or hole on the Geometry tab: a mono label on `surface-sunken` with a
+`line-strong` border and a × button that removes it ("Remove Face 14 · Z −6.000 mm").
+A selection that is gone gets an `alarm` border and the word "Missing:" (colour never
+alone), with the message in `sp-error` above the chips.
+
+## Geometry slots (`sp-slots`, `project/ModelGeometry.tsx`)
+
+One `sp-slot` per kind an operation takes from the model (Floor faces, Outline faces,
+Edge chains, Holes, Silhouette, Section), each with a `line` rule above, its chips and
+**Select in view**. While a slot is active it has a 3px `brand` bar, its button is
+pressed (primary, "Done"), the view picks only that kind and the view hint shows what to
+click in `brand`.
+
+## Find features (`sp-features`, `project/FindFeatures.tsx`)
+
+A dialog listing what the placed model suggests: one `sp-feature` card per pocket, hole
+size and outline (`surface-sunken`, `radius-md`), the kind in bold, a description, and a
+**Create operation: …** button per suggestion.
+
 ## Viewport (`sp-viewport-inner`, `src/viewport/`)
 
 The 3D view (React Three Fiber, Z up). Every colour is a token read from the computed CSS
@@ -87,6 +108,13 @@ operation's path `brand`.
 - **View cube** (`sp-viewcube`, top right): CSS 3D faces turned with the camera; a face
   click shows that view, Iso the isometric one. Only faces turned towards the viewer take
   clicks. The axis triad beside it uses the axis tokens.
+- **All paths** (move legend): when operations are selected only their toolpaths show; All
+  paths shows the others too, dimmed. Each operation row in the tree has an eye
+  (`sp-eye`) that hides its toolpaths whatever is selected.
+- **Compare with model** (`sp-compare-panel`, `viewport/SimCompare.tsx`): in Simulate,
+  the stock surface is coloured per cell (leftover `hold`, gouge `alarm`, matching `run`)
+  and a legend on `surface-raised` names each with its cell count and largest depth.
+  Playing on ends the comparison; the legend then offers Compare again.
 - **Hint** (`sp-view-hint`): navigation help, what is under the pointer, or, in `brand`
   (`sp-view-request`), what a waiting pick wants ("Click the face … that should face up").
 

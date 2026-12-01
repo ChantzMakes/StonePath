@@ -90,6 +90,44 @@ pub const MESH_EDGE_ANGLE_DEG: f64 = 20.0;
 /// binding takes no angular deflection; see decision D53.)
 pub const STEP_LINEAR_DEFLECTION: f64 = 0.01;
 
+// ------------------------------------- geometry from models (M2 step 4) ----
+
+/// A picked face is machinable as a 2D floor when, placed in the setup,
+/// all its points lie within this of one Z, mm.
+pub const MODEL_FLAT_TOL: f64 = 0.01;
+
+/// A hole is drillable when its axis is within this angle of the setup's
+/// Z, degrees.
+pub const HOLE_AXIS_TOL_DEG: f64 = 0.5;
+
+/// A silhouette or section still fits the setup when the placement it was
+/// taken with differs from the setup's by less than this in every element.
+pub const TRANSFORM_EQ_TOL: f64 = 1.0e-9;
+
+/// A face loop is a hole's rim when its points lie within this of a fitted
+/// circle, mm. Mesh vertices sit on the true surface, so this only absorbs
+/// float rounding (STL stores f32).
+pub const CIRCLE_FIT_TOL: f64 = 0.005;
+
+/// A loop must have at least this many points to be fitted as a circle.
+pub const CIRCLE_FIT_MIN_POINTS: usize = 6;
+
+/// A wall triangle of a hole has its normal within this of perpendicular to
+/// the hole's axis (sine of the angle).
+pub const HOLE_WALL_SIN_TOL: f64 = 0.02;
+
+/// Finding a selection again after a re-import: a candidate matches when
+/// its normal (or axis) is within `SIGNATURE_NORMAL_TOL_DEG`, its centroid
+/// within `SIGNATURE_POS_TOL` mm and its area (length, radius) within
+/// `SIGNATURE_SIZE_REL_TOL` of the stored signature.
+pub const SIGNATURE_NORMAL_TOL_DEG: f64 = 0.5;
+pub const SIGNATURE_POS_TOL: f64 = 0.01;
+pub const SIGNATURE_SIZE_REL_TOL: f64 = 1.0e-3;
+
+/// A wall beside a face loop counts as rising or dropping when it leaves
+/// the face's plane by more than this, mm.
+pub const LOOP_STEP_TOL: f64 = 1.0e-4;
+
 #[cfg(test)]
 mod tests {
     use super::*;

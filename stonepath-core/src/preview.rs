@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn circle_outline_is_closed() {
-        let p = Profile {
+        let p = Profile { source: Default::default(), z: 0.0, hole: None,
             id: 1,
             layer: String::new(),
             shape: Shape::Circle {

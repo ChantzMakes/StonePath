@@ -12,6 +12,8 @@ import { useModels } from "../models/store";
 import { ModelInspector, SetupModelSection } from "../project/ModelPanels";
 import { ViewCube } from "../viewport/ViewCube";
 import { MoveLegend, ViewToolbar } from "../viewport/ViewToolbar";
+import { CompareKeys } from "../viewport/SimCompare";
+import { FeatureList } from "../project/FindFeatures";
 import { FeatureTree, StatusIcon } from "../project/FeatureTree";
 import { HeightsDiagram, Inspector, WcsPicker } from "../project/Inspector";
 import { OP_KINDS, opFormValues } from "../project/opkinds";
@@ -186,10 +188,27 @@ export function ProjectSections({ theme }: { theme: "dark" | "light" }) {
         </div>
       </Section>
 
-      <Section title="Viewport toolbar and move legend" readme="Selection filter (Faces, Edges, Loops, Points), projection, Fit (F), Simulate; each move kind can be hidden.">
+      <Section title="Viewport toolbar and move legend" readme="Selection filter (Faces, Edges, Loops, Points), projection, Fit (F), Simulate; each move kind can be hidden, and All paths in the legend shows every operation's toolpaths, not only the selected ones'.">
         <div className="gl-viewport">
           <ViewToolbar />
           <MoveLegend />
+        </div>
+      </Section>
+
+      <Section title="Find features" readme="What the placed model suggests, from the model's context menu. Each Create operation opens a new operation form with the selection filled in and nothing else.">
+        <FeatureList
+          features={[
+            { type: "Pocket", floors: [{ face: 18, z: -5, area: 920 }, { face: 12, z: -10, area: 280 }] },
+            { type: "Holes", diameter: 8, ids: [5, 9], through: 2, top: 0, bottom: -20, approximate: false },
+            { type: "Outline", loops: 1 },
+          ]}
+          onCreate={(x) => toast(`Would open: New ${OP_KINDS[x.type].title}, ${x.label}`)}
+        />
+      </Section>
+
+      <Section title="Stock against the model" readme="Simulate ▸ Compare with model: leftover in hold, gouges in alarm, matching in run, each named with its count and depth.">
+        <div className="sp-compare">
+          <CompareKeys r={{ nx: 450, ny: 300, delta: "", leftover_cells: 4210, gouge_cells: 0, max_leftover: 2, max_gouge: 0 }} />
         </div>
       </Section>
 

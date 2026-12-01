@@ -1,0 +1,364 @@
+{
+  "format_version": 1,
+  "units": "Mm",
+  "setups": [
+    {
+      "name": "Setup 1",
+      "wcs_origin": "StockTopFrontLeft",
+      "stock": {
+        "size": {
+          "x": 90,
+          "y": 60,
+          "z": 20
+        },
+        "min_corner": {
+          "x": -5,
+          "y": -5,
+          "z": -20
+        }
+      },
+      "post": {
+        "kind": "Grbl",
+        "decimals": 3,
+        "line_numbers": false
+      },
+      "placement": {
+        "model_id": 1,
+        "orientation": {
+          "type": "Axis",
+          "up": "PosZ"
+        },
+        "transform": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          -20,
+          1
+        ],
+        "model_box": {
+          "min": {
+            "x": 0,
+            "y": 0,
+            "z": -20
+          },
+          "max": {
+            "x": 80,
+            "y": 50,
+            "z": 0
+          }
+        },
+        "stock": {
+          "type": "Relative",
+          "side": 5,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "operations": [
+        {
+          "type": "Pocket2D",
+          "name": "Upper pocket",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "Selection",
+              "offset": 0
+            }
+          },
+          "passes": {
+            "max_stepdown": 2,
+            "stepover": 2.4,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 1,
+            "finishing_stepover": 0.3,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "Arc",
+              "radius": 1,
+              "sweep": 90
+            },
+            "lead_out": {
+              "type": "Arc",
+              "radius": 1,
+              "sweep": 90
+            },
+            "ramp": {
+              "type": "Helix",
+              "dia": 4,
+              "angle": 3
+            },
+            "stay_down_distance": 10
+          },
+          "geometry_refs": [],
+          "smoothing": false,
+          "min_ramp_dia": 1
+        },
+        {
+          "type": "Pocket2D",
+          "name": "Lower pocket",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "ModelTop",
+              "offset": -3
+            },
+            "top": {
+              "from": "ModelTop",
+              "offset": -5
+            },
+            "bottom": {
+              "from": "Selection",
+              "offset": 0
+            }
+          },
+          "passes": {
+            "max_stepdown": 2,
+            "stepover": 2.4,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 1,
+            "finishing_stepover": 0.3,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "Arc",
+              "radius": 1,
+              "sweep": 90
+            },
+            "lead_out": {
+              "type": "Arc",
+              "radius": 1,
+              "sweep": 90
+            },
+            "ramp": {
+              "type": "Helix",
+              "dia": 4,
+              "angle": 3
+            },
+            "stay_down_distance": 10
+          },
+          "geometry_refs": [],
+          "smoothing": false,
+          "min_ramp_dia": 1
+        },
+        {
+          "type": "Drill",
+          "name": "Holes",
+          "tool_id": 2,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "HoleTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "HoleTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "HoleBottom",
+              "offset": 0
+            }
+          },
+          "passes": {
+            "max_stepdown": 0,
+            "stepover": 0,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "None"
+            },
+            "lead_out": {
+              "type": "None"
+            },
+            "ramp": {
+              "type": "Plunge"
+            },
+            "stay_down_distance": 0
+          },
+          "geometry_refs": [],
+          "diameter_filter": null,
+          "cycle": {
+            "type": "Peck",
+            "q": 4
+          },
+          "dwell": 0,
+          "canned_cycles": false
+        },
+        {
+          "type": "Contour2D",
+          "name": "Outline",
+          "tool_id": 1,
+          "enabled": true,
+          "heights": {
+            "clearance": {
+              "from": "StockTop",
+              "offset": 10
+            },
+            "retract": {
+              "from": "StockTop",
+              "offset": 5
+            },
+            "feed": {
+              "from": "StockTop",
+              "offset": 2
+            },
+            "top": {
+              "from": "StockTop",
+              "offset": 0
+            },
+            "bottom": {
+              "from": "ModelBottom",
+              "offset": 0
+            }
+          },
+          "passes": {
+            "max_stepdown": 5,
+            "stepover": 0,
+            "stock_to_leave_wall": 0,
+            "stock_to_leave_floor": 0,
+            "finishing_passes": 0,
+            "finishing_stepover": 0,
+            "direction": "Climb"
+          },
+          "linking": {
+            "lead_in": {
+              "type": "Arc",
+              "radius": 2,
+              "sweep": 90
+            },
+            "lead_out": {
+              "type": "Arc",
+              "radius": 2,
+              "sweep": 90
+            },
+            "ramp": {
+              "type": "Plunge"
+            },
+            "stay_down_distance": 0
+          },
+          "geometry_refs": [],
+          "side": "Outside",
+          "tabs": null,
+          "multiple_depths": true
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "id": 1,
+      "number": 1,
+      "name": "6 mm flat endmill (PLACEHOLDER feeds - set your own)",
+      "kind": {
+        "type": "FlatEndmill"
+      },
+      "diameter": 6,
+      "flute_length": 20,
+      "stickout": 30,
+      "feeds": {
+        "rpm": 10000,
+        "cut": 300,
+        "plunge": 100,
+        "ramp": 150
+      }
+    },
+    {
+      "id": 2,
+      "number": 2,
+      "name": "8 mm drill (PLACEHOLDER feeds - set your own)",
+      "kind": {
+        "type": "Drill",
+        "point_angle": 118
+      },
+      "diameter": 8,
+      "flute_length": 20,
+      "stickout": 30,
+      "feeds": {
+        "rpm": 3000,
+        "cut": 100,
+        "plunge": 60,
+        "ramp": 60
+      }
+    }
+  ],
+  "geometry": [],
+  "models": [
+    {
+      "id": 1,
+      "name": "block.step",
+      "path": "block.step",
+      "hash": "",
+      "kind": "Brep",
+      "units": "mm",
+      "units_assumed": false,
+      "bbox": {
+        "min": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "max": {
+          "x": 80,
+          "y": 50,
+          "z": 20
+        }
+      },
+      "visible": true
+    }
+  ]
+}

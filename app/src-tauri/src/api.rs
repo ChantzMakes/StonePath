@@ -80,7 +80,8 @@ pub fn generate(p: &Project, setup: usize) -> Result<GenerateResponse, String> {
 // ---------------------------------------------------------- simulation ----
 
 /// The one running simulation (the app shows one at a time).
-static SIM: Mutex<Option<SimSession>> = Mutex::new(None);
+/// With its stock bottom (for the comparison with the model).
+static SIM: Mutex<Option<(SimSession, f64)>> = Mutex::new(None);
 
 #[derive(Debug, Serialize)]
 pub struct SimInfo {
@@ -169,15 +170,55 @@ pub fn sim_start(p: &Project, setup: usize) -> Result<SimInfo, String> {
         bottom: s.stock.bottom_z(),
         ops: g.toolpaths.iter().map(|t| t.op_name.clone()).collect(),
     };
-    *SIM.lock().map_err(|e| e.to_string())? = Some(session);
+    *SIM.lock().map_err(|e| e.to_string())? = Some((session, s.stock.bottom_z()));
     Ok(info)
 }
 
 /// Move the running simulation to time `t` (seconds).
 pub fn sim_seek(t: f64) -> Result<WireFrame, String> {
     let mut g = SIM.lock().map_err(|e| e.to_string())?;
-    let s = g.as_mut().ok_or("no simulation is running")?;
+    let (s, _) = g.as_mut().ok_or("no simulation is running")?;
     Ok(wire(s.seek(t)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompareArgs {
+    /// The model the setup machines, by hash.
+    pub hash: String,
+    /// The setup's placement transform.
+    pub transform: crate::models::Transform,
+}
+
+/// [`stonepath_core::sim::Comparison`] with `delta` as little-endian f32 in
+/// base64, like the simulation patches.
+#[derive(Debug, Serialize)]
+pub struct WireComparison {
+    pub nx: usize,
+    pub ny: usize,
+    pub delta: String,
+    pub leftover_cells: usize,
+    pub gouge_cells: usize,
+    pub max_leftover: f64,
+    pub max_gouge: f64,
+}
+
+/// Compare the running simulation's stock, as it is now, with the model.
+pub fn sim_compare(a: &CompareArgs) -> Result<WireComparison, String> {
+    let g = SIM.lock().map_err(|e| e.to_string())?;
+    let (s, bottom) = g.as_ref().ok_or("no simulation is running")?;
+    let m = s.map();
+    let top = crate::models::top_surface(&a.hash, &a.transform, m.origin, m.cell, m.nx, m.ny)?;
+    let c = stonepath_core::sim::compare(m, &top, *bottom);
+    let bytes: Vec<u8> = c.delta.iter().flat_map(|v| v.to_le_bytes()).collect();
+    Ok(WireComparison {
+        nx: c.nx,
+        ny: c.ny,
+        delta: base64(&bytes),
+        leftover_cells: c.leftover_cells,
+        gouge_cells: c.gouge_cells,
+        max_leftover: c.max_leftover,
+        max_gouge: c.max_gouge,
+    })
 }
 
 // -------------------------------------------------------- tool library ----
@@ -423,6 +464,10 @@ pub fn dispatch(cmd: &str, args: serde_json::Value) -> Result<serde_json::Value,
         "generate_cancel" => ser(crate::jobs::cancel(de::<JobArgs>(args)?.id)?),
         "model_import_start" => ser(crate::models::start(de(args)?)),
         "model_import_status" => ser(crate::models::status(de::<JobArgs>(args)?.id)?),
+        "model_derive" => ser(crate::models::derive(de(args)?)?),
+        "model_features" => ser(crate::models::features(de(args)?)?),
+        "model_resolve" => ser(crate::models::resolve(de(args)?)?),
+        "sim_compare" => ser(sim_compare(&de::<CompareArgs>(args)?)?),
         "parse_sender_profile" => {
             let a: NamedTextArgs = de(args)?;
             ser(parse_sender_profile(&a.text, &a.name))

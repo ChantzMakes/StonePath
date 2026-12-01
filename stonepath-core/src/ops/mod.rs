@@ -9,6 +9,7 @@ pub mod drill;
 pub mod engrave;
 pub mod face;
 pub mod pocket;
+pub mod selection;
 mod shared;
 pub mod slot;
 pub mod trace;
@@ -16,7 +17,7 @@ pub mod trace;
 #[cfg(test)]
 mod m5_tests;
 
-use crate::model::{HeightFrom, HeightRef, Heights, Operation, Project, Setup};
+use crate::model::{HeightFrom, HeightRef, Heights, OpCommon, Operation, Profile, Project, Setup};
 use crate::toolpath::{ResolvedHeights, Toolpath};
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -36,25 +37,86 @@ pub struct OpCtx<'a> {
     pub setup: &'a Setup,
 }
 
-/// Absolute model-space Z of a height reference.
-pub fn resolve_height(h: &HeightRef, setup: &Setup) -> f64 {
+/// What [`HeightFrom::Selection`] and the hole heights measure from, for
+/// one operation (or one hole of it).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeightBasis {
+    /// The selection's Z ([`selection::selection_z`]).
+    pub selection: f64,
+    /// Top and bottom of the hole being cut, for Drill and Bore on holes
+    /// picked on a model.
+    pub hole: Option<(f64, f64)>,
+}
+
+impl HeightBasis {
+    /// For one selected profile: its own Z, and its depth if it is a hole.
+    pub fn of(p: &Profile) -> Self {
+        Self {
+            selection: p.z,
+            hole: p.hole.map(|h| (p.z, h.bottom)),
+        }
+    }
+}
+
+/// Absolute setup-space Z of a height reference.
+pub fn resolve_height(h: &HeightRef, setup: &Setup, basis: &HeightBasis) -> Result<f64, OpError> {
     let base = match h.from {
         HeightFrom::StockTop => setup.stock.top_z(),
         HeightFrom::StockBottom => setup.stock.bottom_z(),
-        // 2D geometry lies in the Z = 0 plane.
-        HeightFrom::ModelTop | HeightFrom::Selection => 0.0,
+        // 2D geometry lies in the Z = 0 plane; a placed model's top is Z 0
+        // too by convention, but read it from the placement.
+        HeightFrom::ModelTop => setup.placement.as_ref().map_or(0.0, |p| p.model_box.max.z),
+        HeightFrom::ModelBottom => match &setup.placement {
+            Some(p) => p.model_box.min.z,
+            None => {
+                return Err(OpError::Invalid(
+                    "a height is measured from the model bottom, but this setup machines no 3D model"
+                        .into(),
+                ));
+            }
+        },
+        HeightFrom::Selection => basis.selection,
+        HeightFrom::HoleTop | HeightFrom::HoleBottom => match basis.hole {
+            Some((top, bottom)) => {
+                if h.from == HeightFrom::HoleTop {
+                    top
+                } else {
+                    bottom
+                }
+            }
+            None => {
+                return Err(OpError::Invalid(
+                    "a height is measured from the hole top or bottom; that needs holes picked on a model"
+                        .into(),
+                ));
+            }
+        },
     };
-    base + h.offset
+    Ok(base + h.offset)
 }
 
-/// Resolve and sanity-check the five heights.
-pub fn resolve_heights(h: &Heights, setup: &Setup) -> Result<ResolvedHeights, OpError> {
+/// Resolve and sanity-check the five heights of an operation, measuring
+/// [`HeightFrom::Selection`] from its selected geometry.
+pub fn resolve_heights(h: &Heights, ctx: &OpCtx, c: &OpCommon) -> Result<ResolvedHeights, OpError> {
+    let basis = HeightBasis {
+        selection: selection::selection_z(&selection::selected(ctx, c)?),
+        hole: None,
+    };
+    resolve_heights_with(h, ctx.setup, &basis)
+}
+
+/// Resolve and sanity-check the five heights against a given basis.
+pub fn resolve_heights_with(
+    h: &Heights,
+    setup: &Setup,
+    basis: &HeightBasis,
+) -> Result<ResolvedHeights, OpError> {
     let r = ResolvedHeights {
-        clearance: resolve_height(&h.clearance, setup),
-        retract: resolve_height(&h.retract, setup),
-        feed: resolve_height(&h.feed, setup),
-        top: resolve_height(&h.top, setup),
-        bottom: resolve_height(&h.bottom, setup),
+        clearance: resolve_height(&h.clearance, setup, basis)?,
+        retract: resolve_height(&h.retract, setup, basis)?,
+        feed: resolve_height(&h.feed, setup, basis)?,
+        top: resolve_height(&h.top, setup, basis)?,
+        bottom: resolve_height(&h.bottom, setup, basis)?,
     };
     let ok = r.clearance >= r.retract && r.retract >= r.feed && r.feed >= r.top && r.top > r.bottom;
     if !ok {
@@ -100,6 +162,9 @@ pub fn generate_op(
     op: &Operation,
     warnings: &mut Vec<String>,
 ) -> Result<Toolpath, OpError> {
+    if let Some(m) = selection::missing_selection(op.common()) {
+        return Err(OpError::Invalid(m.to_string()));
+    }
     match op {
         Operation::Contour2D(c) => contour::contour(ctx, c, warnings),
         Operation::Pocket2D(o) => pocket::pocket(ctx, o, warnings),
@@ -132,6 +197,26 @@ pub fn op_type_name(op: &Operation) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_and_hole_heights_need_a_model_and_holes() {
+        let p = crate::testutil::plate_project(vec![]);
+        let s = &p.setups[0];
+        let at = |from| HeightRef::new(from, -1.0);
+        let none = HeightBasis::default();
+        assert_eq!(resolve_height(&at(HeightFrom::ModelTop), s, &none), Ok(-1.0));
+        let e = resolve_height(&at(HeightFrom::ModelBottom), s, &none).unwrap_err();
+        assert!(e.to_string().contains("machines no 3D model"), "{e}");
+        let e = resolve_height(&at(HeightFrom::HoleBottom), s, &none).unwrap_err();
+        assert!(e.to_string().contains("holes picked on a model"), "{e}");
+        let hole = HeightBasis {
+            selection: -2.0,
+            hole: Some((-2.0, -12.0)),
+        };
+        assert_eq!(resolve_height(&at(HeightFrom::HoleTop), s, &hole), Ok(-3.0));
+        assert_eq!(resolve_height(&at(HeightFrom::HoleBottom), s, &hole), Ok(-13.0));
+        assert_eq!(resolve_height(&at(HeightFrom::Selection), s, &hole), Ok(-3.0));
+    }
 
     #[test]
     fn z_levels_even_split() {

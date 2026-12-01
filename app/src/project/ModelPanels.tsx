@@ -6,7 +6,8 @@
 import { useEffect, useState } from "react";
 import type { AxisDir, ModelRef, Orientation, P3, Setup, StockMode } from "../model";
 import { faceInfo } from "../models/mesh";
-import { importModel } from "../models/importer";
+import { importModel, replaceModelFile } from "../models/importer";
+import { openFindFeatures } from "./FindFeatures";
 import { meshOf, useModels } from "../models/store";
 import { Button, Label, Seg, StatusBadge } from "../ui/components";
 import { attempt, toast } from "../ui/toast";
@@ -79,6 +80,14 @@ export function ModelInspector({ id }: { id: number }) {
         </Button>
         <Button onClick={() => void deleteSelected({ kind: "model", id })} disabled={users.length > 0} title={users.length ? "Setups machine this model" : undefined}>
           Remove
+        </Button>
+      </div>
+      <div className="sp-row">
+        <Button onClick={() => void openFindFeatures(id)} disabled={!users.length} title={users.length ? "Pockets, holes and the outline, seen from above" : "Place the model in a setup first"}>
+          Find features…
+        </Button>
+        <Button onClick={() => void replaceModelFile(id)} title="Read another file for this model and find every selection on it again">
+          Replace model…
         </Button>
       </div>
     </div>

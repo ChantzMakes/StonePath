@@ -1,6 +1,6 @@
 use super::*;
 use crate::geom::{P2, rect};
-use crate::model::{HeightFrom, HeightRef, Operation, Profile};
+use crate::model::{HeightFrom, HeightRef, Operation, Profile, Project};
 use crate::ops::OpCtx;
 use crate::sim::simulate;
 use crate::testutil::*;
@@ -175,7 +175,7 @@ fn nested_profiles_alternate_pocket_and_island() {
         center: P2::new(20.0, 12.0),
         radius: 10.0,
     };
-    p.geometry.push(Profile {
+    p.geometry.push(Profile { source: Default::default(), z: 0.0, hole: None,
         id: 3,
         layer: String::new(),
         shape: Shape::Polyline {
@@ -183,7 +183,7 @@ fn nested_profiles_alternate_pocket_and_island() {
             closed: true,
         },
     });
-    let region = pocket_region(&p, &[1, 2, 3]).unwrap();
+    let region = pocket_region(&[1, 2, 3].map(|i| p.profile(i).unwrap().clone())).unwrap();
     let a = crate::geom::region_area(&region);
     let exact = 40.0 * 24.0 - std::f64::consts::PI * 100.0 + 64.0;
     assert!((a - exact).abs() < 0.1, "{a} vs {exact}");

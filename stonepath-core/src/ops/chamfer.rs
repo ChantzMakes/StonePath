@@ -61,18 +61,19 @@ pub fn chamfer(
         )));
     }
     let d = tip + e * half.tan();
-    let h = resolve_heights(&heights_with_depth(&c.heights, dv + e), ctx.setup)?;
+    let h = resolve_heights(&heights_with_depth(&c.heights, dv + e), ctx, c)?;
     let climb = c.passes.direction == CutDirection::Climb;
 
     let mut cuts = Vec::new();
-    for &id in &c.geometry_refs {
-        let prof = ctx.project.profile(id).ok_or(OpError::UnknownProfile(id))?;
+    let sel = super::selection::selected(ctx, c)?;
+    for prof in &sel {
+        let id = prof.id;
         if matches!(prof.shape, Shape::Polyline { closed: false, .. }) {
             return Err(OpError::Invalid(format!(
                 "profile {id} is open; 2D chamfer needs closed profiles"
             )));
         }
-        let side = if is_hole(prof, ctx.project) {
+        let side = if is_hole(prof, ctx.project, &sel) {
             ContourSide::Inside
         } else {
             ContourSide::Outside

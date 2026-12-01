@@ -104,7 +104,8 @@ pub enum Units {
     Inch,
 }
 
-/// One imported 2D profile, lying in the model's Z = 0 plane.
+/// One 2D profile: imported from a drawing (in the Z = 0 plane), or derived
+/// from a selection on a 3D model at its own height (step 4).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: u32,
@@ -112,6 +113,57 @@ pub struct Profile {
     #[serde(default)]
     pub layer: String,
     pub shape: Shape,
+    #[serde(default, skip_serializing_if = "ProfileSource::is_dxf")]
+    pub source: ProfileSource,
+    /// Height of the profile in setup coordinates (a face's Z, a hole's
+    /// top); 0 for drawings.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub z: f64,
+    /// A hole's depth, for circles derived from a model's holes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole: Option<HoleDepth>,
+}
+
+impl Profile {
+    /// A profile from a drawing.
+    pub fn dxf(id: u32, layer: impl Into<String>, shape: Shape) -> Profile {
+        Profile {
+            id,
+            layer: layer.into(),
+            shape,
+            source: ProfileSource::Dxf,
+            z: 0.0,
+            hole: None,
+        }
+    }
+}
+
+/// Where a profile came from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProfileSource {
+    #[default]
+    Dxf,
+    ModelFace,
+    ModelEdgeChain,
+    Silhouette,
+    Section,
+}
+
+impl ProfileSource {
+    fn is_dxf(&self) -> bool {
+        *self == ProfileSource::Dxf
+    }
+}
+
+/// The bottom of a hole derived from a model: [`Profile::z`] is its top.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoleDepth {
+    pub bottom: f64,
+    /// The hole comes out of the bottom of the part.
+    pub through: bool,
+    /// Fitted to mesh facets (STL, OBJ, 3MF) rather than an exact cylinder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub approximate: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -206,7 +206,7 @@ fn build_profiles(pieces: Vec<Piece>, gap: f64, warnings: &mut Vec<String>) -> V
     shapes
         .into_iter()
         .enumerate()
-        .map(|(i, (layer, shape))| Profile {
+        .map(|(i, (layer, shape))| Profile { source: Default::default(), z: 0.0, hole: None,
             id: i as u32 + 1,
             layer,
             shape,

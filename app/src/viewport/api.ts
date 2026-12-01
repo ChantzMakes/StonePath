@@ -16,6 +16,9 @@ export const viewApi = {
   setSim: (_info: SimInfo | null) => {},
   /** New heights for a rectangle of simulation cells, row by row. */
   applyPatch: (_rect: CellRect, _z: Float32Array) => {},
+  /** Colour the simulated stock by a comparison with the model (sim − model
+   *  per cell), or by height again. A later patch ends the comparison. */
+  setCompare: (_delta: Float32Array | null) => {},
   /** The tool at tip position `pos`, or hidden. */
   setToolMarker: (_pos: P3 | null, _tool: Tool | null) => {},
   /** Draw a new frame (after imperative changes). */

@@ -118,7 +118,7 @@ pub fn slot(ctx: &OpCtx, op: &SlotOp, warnings: &mut Vec<String>) -> Result<Tool
     let c = &op.common;
     let tool = tool_for(ctx, c)?;
     need_geometry(c)?;
-    let h = resolve_heights(&c.heights, ctx.setup)?;
+    let h = resolve_heights(&c.heights, ctx, c)?;
     let floor = h.bottom + c.passes.stock_to_leave_floor;
     if floor >= h.top {
         return Err(OpError::Invalid("floor stock leaves nothing to cut".into()));
@@ -127,8 +127,8 @@ pub fn slot(ctx: &OpCtx, op: &SlotOp, warnings: &mut Vec<String>) -> Result<Tool
     let linking = plain_linking(&c.linking, "Slot", warnings);
 
     let mut lines = Vec::new();
-    for &id in &c.geometry_refs {
-        let prof = ctx.project.profile(id).ok_or(OpError::UnknownProfile(id))?;
+    for prof in &super::selection::selected(ctx, c)? {
+        let id = prof.id;
         let path = match &prof.shape {
             Shape::Polyline {
                 points,

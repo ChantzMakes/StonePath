@@ -37,6 +37,13 @@ export function ask<T>(spec: DialogSpec<T>): Promise<T | null> {
   });
 }
 
+/** Answer the open dialog with `v` (for buttons inside a dialog's body). */
+export function answerDialog(v: unknown) {
+  const o = useDialog.getState().open;
+  useDialog.setState({ open: null });
+  o?.resolve(v);
+}
+
 /** "Delete X?" with a Delete button naming nothing else. */
 export async function confirmDelete(what: string, detail?: string): Promise<boolean> {
   const r = await ask({
@@ -56,11 +63,7 @@ export function DialogHost() {
     if (open && !d.open) d.showModal?.();
     if (!open && d.open) d.close();
   }, [open]);
-  const done = (v: unknown) => {
-    const o = useDialog.getState().open;
-    useDialog.setState({ open: null });
-    o?.resolve(v);
-  };
+  const done = answerDialog;
   return (
     <dialog
       ref={ref}

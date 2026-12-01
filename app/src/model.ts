@@ -17,10 +17,18 @@ export type Shape =
   | { type: "Polyline"; points: P2[]; closed: boolean }
   | { type: "Circle"; center: P2; radius: number };
 
+/** Where a profile came from (step 4). Absent = the drawing (Dxf). */
+export type ProfileSource = "Dxf" | "ModelFace" | "ModelEdgeChain" | "Silhouette" | "Section";
+
 export interface Profile {
   id: number;
   layer: string;
   shape: Shape;
+  source?: ProfileSource;
+  /** Height of the profile (setup Z); absent = 0. */
+  z?: number;
+  /** A hole of a model: its bottom and whether it goes through. */
+  hole?: { bottom: number; through: boolean; approximate: boolean } | null;
 }
 
 export type WcsOrigin =
@@ -130,7 +138,9 @@ export interface Tool {
   feeds: Feeds;
 }
 
-export type HeightFrom = "StockTop" | "StockBottom" | "ModelTop" | "Selection";
+/** "Selection": the selected geometry's own height (a picked face's Z), shown
+ *  as "Selected face". "HoleTop" / "HoleBottom": each hole's own (Drill, Bore). */
+export type HeightFrom = "StockTop" | "StockBottom" | "ModelTop" | "ModelBottom" | "Selection" | "HoleTop" | "HoleBottom";
 export interface HeightRef {
   from: HeightFrom;
   offset: number;
@@ -180,6 +190,58 @@ export interface OpCommon {
   passes: Passes;
   linking: Linking;
   geometry_refs: number[];
+  /** Geometry from 3D models (step 4); absent = none. */
+  model_refs?: GeometryRef[];
+}
+
+// ------------------------------------------- model selections (step 4) ----
+
+/** What a selection on a model is (stonepath_core::model::GeometryKind). */
+export type GeometryKind =
+  | { type: "FaceArea" }
+  | { type: "FaceOutline" }
+  | { type: "EdgeChain" }
+  | { type: "Holes" }
+  | { type: "Silhouette" }
+  | { type: "Section"; z: number };
+
+export interface Signature {
+  normal: P3;
+  size: number;
+  centroid: P3;
+}
+
+export interface DerivedLoop {
+  points: P3[];
+  closed: boolean;
+  island: boolean;
+}
+
+export interface DerivedHole {
+  start: P3;
+  axis: P3;
+  length: number;
+  radius: number;
+  open_start: boolean;
+  open_end: boolean;
+  approximate: boolean;
+}
+
+/** A selection on a model, with what was derived from it (model
+ *  coordinates), so the project generates without the model file. */
+export interface GeometryRef {
+  model_id: number;
+  model_hash: string;
+  kind: GeometryKind;
+  /** Absent lists are empty (the Rust side leaves them out). */
+  ids?: number[];
+  signatures?: Signature[];
+  loops?: DerivedLoop[];
+  holes?: DerivedHole[];
+  /** Silhouettes and sections: the placement they were taken with. */
+  taken_with?: number[] | null;
+  /** Set when "Replace model…" could not find it: the op shows Error. */
+  missing?: string | null;
 }
 
 export type ContourSide = "Inside" | "Outside" | "Left" | "Right" | "On";
@@ -657,6 +719,11 @@ export interface HeightValues {
   clearance: number;
   retract: number;
   feed_height: number;
+  /** What the bottom is measured from (step 4); absent = the model top. */
+  depth_from?: HeightFrom | string;
+  /** The bottom's offset below `depth_from` when that isn't the model top
+   *  (0 = at it, negative = above it). */
+  depth_below?: number;
 }
 
 /** Fusion-like rapid heights above the stock top; depth left to the user. */
@@ -676,18 +743,36 @@ export function heightsFromValues(v: HeightValues, base?: Heights): Heights {
   h.clearance = { from: "StockTop", offset: v.clearance };
   h.retract = { from: "StockTop", offset: v.retract };
   h.feed = { from: "StockTop", offset: v.feed_height };
-  h.bottom = { from: "ModelTop", offset: v.depth === 0 ? 0 : -v.depth };
+  const from = (v.depth_from || "ModelTop") as HeightFrom;
+  const d = from === "ModelTop" ? v.depth : known(v.depth_below ?? 0, 0);
+  h.bottom = { from, offset: d === 0 ? 0 : -d };
   return h;
 }
 
 export function heightsToValues(h: Heights): HeightValues {
-  return {
-    depth: h.bottom.offset === 0 ? 0 : -h.bottom.offset,
+  const d = h.bottom.offset === 0 ? 0 : -h.bottom.offset;
+  const v: HeightValues = {
+    depth: h.bottom.from === "ModelTop" ? d : NaN,
     clearance: h.clearance.offset,
     retract: h.retract.offset,
     feed_height: h.feed.offset,
   };
+  if (h.bottom.from !== "ModelTop") {
+    v.depth_from = h.bottom.from;
+    v.depth_below = d;
+  }
+  return v;
 }
+
+/** Where an operation's bottom can be measured from, with the words the
+ *  forms use. Hole top and bottom only apply to Drill and Bore. */
+export const DEPTH_FROM: [HeightFrom, string][] = [
+  ["ModelTop", "Model top (depth below drawing)"],
+  ["Selection", "Selected face"],
+  ["ModelBottom", "Model bottom"],
+  ["HoleTop", "Hole top"],
+  ["HoleBottom", "Hole bottom"],
+];
 
 /** Height references the forms cannot show faithfully. */
 export function heightLimitations(h: Heights): string[] {
@@ -696,7 +781,7 @@ export function heightLimitations(h: Heights): string[] {
     if (h[k].from !== "StockTop") out.push(`${k} height is measured from ${h[k].from}`);
   }
   if (h.top.offset !== 0) out.push("top height has an offset");
-  if (h.bottom.from !== "ModelTop") out.push(`bottom height is measured from ${h.bottom.from}`);
+  if (h.bottom.from === "StockTop" || h.bottom.from === "StockBottom") out.push(`bottom height is measured from ${h.bottom.from}`);
   return out;
 }
 

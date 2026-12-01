@@ -45,6 +45,7 @@ fn common(name: &str) -> OpCommon {
             stay_down_distance: 5.0,
         },
         geometry_refs: vec![1, 2],
+        model_refs: Vec::new(),
     }
 }
 
@@ -190,7 +191,7 @@ fn full_project() -> Project {
             ),
         ],
         geometry: vec![
-            Profile {
+            Profile { source: Default::default(), z: 0.0, hole: None,
                 id: 1,
                 layer: "OUTLINE".into(),
                 shape: Shape::Polyline {
@@ -203,7 +204,7 @@ fn full_project() -> Project {
                     closed: true,
                 },
             },
-            Profile {
+            Profile { source: Default::default(), z: 0.0, hole: None,
                 id: 2,
                 layer: "HOLES".into(),
                 shape: Shape::Circle {
