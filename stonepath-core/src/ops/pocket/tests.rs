@@ -175,7 +175,10 @@ fn nested_profiles_alternate_pocket_and_island() {
         center: P2::new(20.0, 12.0),
         radius: 10.0,
     };
-    p.geometry.push(Profile { source: Default::default(), z: 0.0, hole: None,
+    p.geometry.push(Profile {
+        source: Default::default(),
+        z: 0.0,
+        hole: None,
         id: 3,
         layer: String::new(),
         shape: Shape::Polyline {

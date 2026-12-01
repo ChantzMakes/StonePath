@@ -1,5 +1,23 @@
 # Changelog
 
+## M2 redesign, step 5 — Installers and auto-update (in progress, 2026-12-01)
+
+- **Release workflow** (`.github/workflows/release.yml`): a `vX.Y.Z` tag builds the
+  Windows installer (NSIS, per user), macOS `.dmg` for Apple silicon and Intel, and
+  Linux AppImage and `.deb`, all with STEP import, into a draft GitHub release with
+  signed update bundles and `latest.json`.
+- **Auto-update** with Tauri's updater and process plugins. StonePath checks quietly a few
+  seconds after start; a newer version shows **Update available: X** in the app bar,
+  and its dialog offers **Install and restart** or **Later**, after offering to save.
+  **File ▸ Check for updates…** checks by hand and says what it found. Updates must
+  be signed with the release key.
+- The version lives only in `app/package.json`. The bundle identifier is now
+  `com.chantzmakes.stonepath`.
+- New docs: `INSTALL.md` (for users, including what to click past the
+  unsigned-app warnings), `RELEASE_NOTES.md`, `RELEASING.md`, and a Download section in
+  the README. Decision D55.
+- Rust code formatted with `cargo fmt`, so CI's format check passes.
+
 ## M2 redesign, step 4 — 2.5D machining geometry from 3D models (2026-12-01)
 
 - **Geometry from the model** (`stonepath-model::derive`): flat faces as pocket floors,

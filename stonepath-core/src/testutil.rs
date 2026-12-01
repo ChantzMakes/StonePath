@@ -85,7 +85,10 @@ pub fn plate_project(ops: Vec<Operation>) -> Project {
         }],
         tools: vec![tool6()],
         geometry: vec![
-            Profile { source: Default::default(), z: 0.0, hole: None,
+            Profile {
+                source: Default::default(),
+                z: 0.0,
+                hole: None,
                 id: 1,
                 layer: "0".into(),
                 shape: Shape::Polyline {
@@ -93,7 +96,10 @@ pub fn plate_project(ops: Vec<Operation>) -> Project {
                     closed: true,
                 },
             },
-            Profile { source: Default::default(), z: 0.0, hole: None,
+            Profile {
+                source: Default::default(),
+                z: 0.0,
+                hole: None,
                 id: 2,
                 layer: "0".into(),
                 shape: Shape::Circle {
@@ -101,7 +107,10 @@ pub fn plate_project(ops: Vec<Operation>) -> Project {
                     radius: 5.0,
                 },
             },
-            Profile { source: Default::default(), z: 0.0, hole: None,
+            Profile {
+                source: Default::default(),
+                z: 0.0,
+                hole: None,
                 id: 3,
                 layer: "0".into(),
                 shape: Shape::Polyline {
@@ -123,7 +132,10 @@ pub fn pocket_project(ops: Vec<Operation>) -> Project {
         min_corner: P3::new(-5.0, -5.0, -10.0),
     };
     p.geometry = vec![
-        Profile { source: Default::default(), z: 0.0, hole: None,
+        Profile {
+            source: Default::default(),
+            z: 0.0,
+            hole: None,
             id: 1,
             layer: "0".into(),
             shape: Shape::Polyline {
@@ -131,7 +143,10 @@ pub fn pocket_project(ops: Vec<Operation>) -> Project {
                 closed: true,
             },
         },
-        Profile { source: Default::default(), z: 0.0, hole: None,
+        Profile {
+            source: Default::default(),
+            z: 0.0,
+            hole: None,
             id: 2,
             layer: "0".into(),
             shape: Shape::Circle {

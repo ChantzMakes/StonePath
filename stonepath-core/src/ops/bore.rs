@@ -93,13 +93,16 @@ pub fn bore(ctx: &OpCtx, op: &BoreOp, warnings: &mut Vec<String>) -> Result<Tool
         return Err(OpError::Invalid("no geometry selected".into()));
     };
     // Travel heights clear every hole.
-    let h = holes.iter().skip(1).fold(first.heights, |a, o| ResolvedHeights {
-        clearance: a.clearance.max(o.heights.clearance),
-        retract: a.retract.max(o.heights.retract),
-        feed: a.feed.max(o.heights.feed),
-        top: a.top.max(o.heights.top),
-        bottom: a.bottom.min(o.heights.bottom),
-    });
+    let h = holes
+        .iter()
+        .skip(1)
+        .fold(first.heights, |a, o| ResolvedHeights {
+            clearance: a.clearance.max(o.heights.clearance),
+            retract: a.retract.max(o.heights.retract),
+            feed: a.feed.max(o.heights.feed),
+            top: a.top.max(o.heights.top),
+            bottom: a.bottom.min(o.heights.bottom),
+        });
 
     let mut cores = Vec::new();
     let mut linker = Linker::new(h, &tool.feeds, &c.linking, tool.radius());

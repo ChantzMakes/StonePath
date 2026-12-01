@@ -4,8 +4,7 @@ use super::{OpCtx, OpError, z_levels};
 use crate::geom::{P2, Path2, fit_polyline, fit_ring, point_in_ring, signed_area, tol};
 use crate::link::{Entry, Linker};
 use crate::model::{
-    HeightRef, Heights, Lead, Linking, OpCommon, Profile, ProfileSource, Project, Ramp, Shape,
-    Tool,
+    HeightRef, Heights, Lead, Linking, OpCommon, Profile, ProfileSource, Project, Ramp, Shape, Tool,
 };
 use crate::toolpath::{MoveKind, Seg};
 

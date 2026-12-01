@@ -191,7 +191,10 @@ fn full_project() -> Project {
             ),
         ],
         geometry: vec![
-            Profile { source: Default::default(), z: 0.0, hole: None,
+            Profile {
+                source: Default::default(),
+                z: 0.0,
+                hole: None,
                 id: 1,
                 layer: "OUTLINE".into(),
                 shape: Shape::Polyline {
@@ -204,7 +207,10 @@ fn full_project() -> Project {
                     closed: true,
                 },
             },
-            Profile { source: Default::default(), z: 0.0, hole: None,
+            Profile {
+                source: Default::default(),
+                z: 0.0,
+                hole: None,
                 id: 2,
                 layer: "HOLES".into(),
                 shape: Shape::Circle {

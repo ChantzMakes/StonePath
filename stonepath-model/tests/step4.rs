@@ -28,7 +28,9 @@ use stonepath_model::derive::{Analysis, derive};
 use stonepath_model::{AssumeUnits, import};
 
 fn path(p: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join(p)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(p)
 }
 
 fn analysis(name: &str) -> Analysis {
@@ -52,7 +54,8 @@ fn floor(a: &Analysis, z: f64, area: f64) -> u32 {
 
 /// The fixture project with every operation's selection derived from `a`.
 fn project(a: &Analysis, name: &str) -> Project {
-    let json = std::fs::read_to_string(path("fixtures").join("step4_block.stonepath.json")).unwrap();
+    let json =
+        std::fs::read_to_string(path("fixtures").join("step4_block.stonepath.json")).unwrap();
     let mut p = project_from_json(&json).unwrap();
     p.models[0].name = name.to_string();
     p.models[0].kind = a.kind;
@@ -121,7 +124,11 @@ fn the_stl_block_machines_within_a_hundredth_of_the_step_program() {
         .expect("missing golden; run the step tests with STONEPATH_BLESS=1")
         .replace("\r\n", "\n");
     let (al, el): (Vec<&str>, Vec<&str>) = (actual.lines().collect(), expected.lines().collect());
-    assert_eq!(al.len(), el.len(), "the STL program has a different number of lines");
+    assert_eq!(
+        al.len(),
+        el.len(),
+        "the STL program has a different number of lines"
+    );
     let mut worst = 0.0f64;
     for (i, (a, e)) in al.iter().zip(&el).enumerate() {
         if a.starts_with('(') || a.starts_with(';') {
@@ -179,7 +186,10 @@ fn check_sim(a: &Analysis, name: &str) {
     let top = stonepath_model::derive::top_surface(a, &t, hm.origin, hm.cell, hm.nx, hm.ny);
     let c = compare(&hm, &top, setup.stock.bottom_z());
     let at = |k: usize| hm.center(k % hm.nx, k / hm.nx);
-    let gouges: Vec<P2> = (0..c.delta.len()).filter(|&k| c.delta[k] < 0.0).map(at).collect();
+    let gouges: Vec<P2> = (0..c.delta.len())
+        .filter(|&k| c.delta[k] < 0.0)
+        .map(at)
+        .collect();
     assert!(
         gouges.is_empty(),
         "{name}: {} gouges, deepest {:.3} mm, first at {:?}",

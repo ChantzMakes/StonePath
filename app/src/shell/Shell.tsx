@@ -24,6 +24,7 @@ import { importModel } from "../models/importer";
 import { useModels } from "../models/store";
 import { Viewport } from "../viewport/Viewport";
 import { useShell, type Mode } from "./store";
+import { checkNow, startUpdateChecks, UpdateStatus } from "./UpdateNotice";
 
 const MODES: { value: Mode; label: string; title: string }[] = [
   { value: "model", label: "Model", title: "Import geometry" },
@@ -38,6 +39,7 @@ export function Shell({ onReady }: { onReady: () => void }) {
     if (!ready.current) {
       ready.current = true;
       onReady();
+      startUpdateChecks();
     }
   }, [onReady]);
   // Keep the saved sizes valid when the window changes size.
@@ -159,6 +161,8 @@ function TopBar() {
       "separator",
       { label: "Save", shortcut: "Ctrl+S", onSelect: () => void save(false) },
       { label: "Save as…", shortcut: "Ctrl+Shift+S", onSelect: () => void save(true) },
+      "separator",
+      { label: "Check for updates…", onSelect: () => void checkNow() },
     ];
     openMenuAt(el, items, "File");
   };
@@ -180,6 +184,7 @@ function TopBar() {
       </Button>
       <Seg label="Workspace" options={MODES} value={mode} onChange={setMode} />
       <Spacer />
+      <UpdateStatus />
       <ImportProgress />
       <GenerateControls />
       <Button

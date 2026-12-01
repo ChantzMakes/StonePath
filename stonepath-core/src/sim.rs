@@ -494,7 +494,11 @@ pub struct Comparison {
 /// is absent (`None`) are compared with the stock bottom: anything left
 /// there is leftover, and nothing there can be a gouge.
 pub fn compare(hm: &HeightMap, model_top: &[Option<f64>], stock_bottom: f64) -> Comparison {
-    assert_eq!(model_top.len(), hm.nx * hm.ny, "model grid must match the map");
+    assert_eq!(
+        model_top.len(),
+        hm.nx * hm.ny,
+        "model grid must match the map"
+    );
     let mut c = Comparison {
         nx: hm.nx,
         ny: hm.ny,
@@ -510,7 +514,11 @@ pub fn compare(hm: &HeightMap, model_top: &[Option<f64>], stock_bottom: f64) -> 
             Some(m) => z - m,
             None => (z - stock_bottom).max(0.0),
         };
-        let d = if d.abs() <= tol::SIM_CHECK_TOL { 0.0 } else { d };
+        let d = if d.abs() <= tol::SIM_CHECK_TOL {
+            0.0
+        } else {
+            d
+        };
         if d > 0.0 {
             c.leftover_cells += 1;
             c.max_leftover = c.max_leftover.max(d);

@@ -329,6 +329,10 @@ fn model_mesh(id: u64) -> Result<tauri::ipc::Response, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Auto-update (M2 plan step 5, decision D55): the page checks GitHub
+        // Releases for a newer signed build and restarts into it.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             open_dxf,
             open_project,

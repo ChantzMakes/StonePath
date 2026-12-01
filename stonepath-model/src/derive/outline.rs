@@ -138,8 +138,15 @@ pub fn top_surface(
     for tri in &a.tris {
         let [p, q, r] = tri.map(|v| pos[v as usize]);
         // Plane z = z0 + gx (x - x0) + gy (y - y0); skip vertical triangles.
-        let (u, v) = ([q[0] - p[0], q[1] - p[1], q[2] - p[2]], [r[0] - p[0], r[1] - p[1], r[2] - p[2]]);
-        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let (u, v) = (
+            [q[0] - p[0], q[1] - p[1], q[2] - p[2]],
+            [r[0] - p[0], r[1] - p[1], r[2] - p[2]],
+        );
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
         if n[2].abs() <= eps * (n[0].abs() + n[1].abs() + n[2].abs()).max(eps) {
             continue;
         }
@@ -150,7 +157,8 @@ pub fn top_surface(
         let j0 = (((lo(1) - origin.y) / cell - 0.5).ceil().max(0.0)) as usize;
         let i1 = (((hi(0) - origin.x) / cell - 0.5).floor() + 1.0).clamp(0.0, nx as f64) as usize;
         let j1 = (((hi(1) - origin.y) / cell - 0.5).floor() + 1.0).clamp(0.0, ny as f64) as usize;
-        let side = |a: V3, b: V3, x: f64, y: f64| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+        let side =
+            |a: V3, b: V3, x: f64, y: f64| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
         for j in j0..j1 {
             let y = origin.y + (j as f64 + 0.5) * cell;
             for i in i0..i1 {

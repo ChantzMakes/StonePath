@@ -69,12 +69,7 @@ pub fn derive(
             }
             let mut segs: Vec<[V3; 2]> = Vec::new();
             for &id in ids {
-                let s: Vec<[V3; 2]> = a
-                    .edges
-                    .iter()
-                    .filter(|e| e.1 == id)
-                    .map(|e| e.0)
-                    .collect();
+                let s: Vec<[V3; 2]> = a.edges.iter().filter(|e| e.1 == id).map(|e| e.0).collect();
                 if s.is_empty() {
                     return err(format!("edge {id} is not on this model"));
                 }
@@ -111,7 +106,9 @@ pub fn derive(
             r.loops = outline::section(a, t, *z);
             r.taken_with = Some(*t);
             if r.loops.is_empty() {
-                return err(format!("the model has no material at Z {z:.3} in this setup"));
+                return err(format!(
+                    "the model has no material at Z {z:.3} in this setup"
+                ));
             }
         }
     }

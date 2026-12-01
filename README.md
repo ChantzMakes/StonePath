@@ -1,8 +1,22 @@
 # StonePath
 
+CAD/CAM Tooth Path Generator: 2D and 2.5D CAM for hobby CNC milling. Turn DXF drawings and
+3D models into G-code, simulate the cut, and send it to your machine with
+StoneSender.
+
+## Download
+
+**[Download the latest version](https://github.com/ChantzMakes/StonePath/releases/latest)** for
+Windows, macOS or Linux. [How to install it](INSTALL.md) (with what to click when your computer
+warns about a new app). StonePath keeps itself up to date after that.
+
+What's new in each version: [RELEASE_NOTES.md](RELEASE_NOTES.md).
+
+## For developers
+
 2D / 2.5D CAM for milling (Fusion 360–style workflow), companion to StoneSender.
 See [STONEPATH_PLAN.md](STONEPATH_PLAN.md) for the full plan and [docs/decisions.md](docs/decisions.md)
-for design decisions.
+for design decisions. [RELEASING.md](RELEASING.md) covers building installers and publishing updates.
 
 ```
 stonepath-core/   headless library: import, geom, model, ops, link, validate, post, preview

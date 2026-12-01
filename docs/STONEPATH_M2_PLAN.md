@@ -195,6 +195,53 @@ Project "bracket"
 - Re-importing a STEP file with a renumbered face resolves through the fallback signature; deleting the pocket from the model sets the operation to `Error` with the expected message.
 - Simulate shows no gouges and only the expected leftover material on the fixture project.
 
+## Step 5 — Installers for Windows, macOS and Linux, with auto-update
+
+**Goal:** people who are not developers can download StonePath, install it with the
+usual clicks, and get new versions without doing anything special. The repository on
+GitHub (github.com/ChantzMakes/StonePath) holds the code, the installers and the
+update feed.
+
+**Decisions (2026-12-01, owner):** installers unsigned for now, with step-by-step help
+past the operating-system warnings; STEP import included on every platform; the
+updater signed with Tauri's own key.
+
+**Build and release** (`.github/workflows/release.yml`)
+1. A tag `vX.Y.Z` builds, on GitHub Actions: Windows NSIS installer (per user, no admin
+   prompt); macOS `.dmg` for Apple silicon and Intel; Linux AppImage and `.deb`.
+   All with `--features step`.
+2. The release is a **draft** with every installer, the signed update bundles and
+   `latest.json`. It reaches users only when published by hand.
+3. The version lives in `app/package.json` only; the workflow refuses a tag that
+   doesn't match it, or a version missing from `RELEASE_NOTES.md`.
+
+**In the app**
+1. Check for a newer version quietly a few seconds after start (can be turned off).
+   Offline or failing, it says nothing.
+2. A found update shows **Update available: X** in the app bar (a `run` dot and words).
+   Its dialog shows the running version, what's new, **Install and restart** and
+   **Later**. Unsaved changes are offered for saving before the restart.
+3. Download progress in the app bar; then the app restarts into the new version.
+4. **File ▸ Check for updates…** says what it found: the update, "up to date", or what
+   went wrong in plain words.
+5. Only updates signed with the release key install.
+
+**Docs for users:** `INSTALL.md` (which file to download, what to click past SmartScreen
+and Gatekeeper, AppImage permissions), `RELEASE_NOTES.md` (per version, plain words),
+a Download section at the top of `README.md`. For the maintainer: `RELEASING.md`.
+
+**Acceptance**
+- Vitest: the check, the install with progress and restart, quiet and manual failures,
+  and the wording.
+- The Release workflow builds all four installers from a tag and makes a draft release
+  with `latest.json` naming every platform.
+- 0.1.0 installs on Windows from the downloaded `.exe` by following `INSTALL.md`, and
+  opens a STEP file.
+- An installed 0.1.0 offers 0.1.1 once 0.1.1 is published, installs it and restarts
+  into it, keeping the user's settings and recent files.
+- The repository on GitHub has the full history, the README Download section and
+  `INSTALL.md`; CI passes on `main`.
+
 ---
 
 ## Cross-cutting rules for Claude Code

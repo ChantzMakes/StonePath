@@ -160,7 +160,9 @@ fn analysis(hash: &str) -> Result<Arc<Analysis>, String> {
         .iter()
         .find(|(h, _)| h == hash)
         .map(|(_, a)| a.clone())
-        .ok_or_else(|| "This model isn't loaded. Reload the project or import the model again.".into())
+        .ok_or_else(|| {
+            "This model isn't loaded. Reload the project or import the model again.".into()
+        })
 }
 
 /// A setup's placement transform (model → setup, column-major 4×4).
@@ -231,7 +233,14 @@ pub fn top_surface(
     nx: usize,
     ny: usize,
 ) -> Result<Vec<Option<f64>>, String> {
-    Ok(derive::top_surface(&*analysis(hash)?, t, origin, cell, nx, ny))
+    Ok(derive::top_surface(
+        &*analysis(hash)?,
+        t,
+        origin,
+        cell,
+        nx,
+        ny,
+    ))
 }
 
 fn job<T>(id: u64, f: impl FnOnce(&Job) -> Result<T, String>) -> Result<T, String> {
@@ -310,8 +319,13 @@ mod tests {
             transform: TOP_AT_0,
         })
         .unwrap();
-        assert!(matches!(&f[0], Feature::Pocket { floors } if floors.len() == 2), "{f:?}");
-        let Feature::Pocket { floors } = &f[0] else { unreachable!() };
+        assert!(
+            matches!(&f[0], Feature::Pocket { floors } if floors.len() == 2),
+            "{f:?}"
+        );
+        let Feature::Pocket { floors } = &f[0] else {
+            unreachable!()
+        };
         let r = derive(DeriveArgs {
             hash: info.hash.clone(),
             model_id: 3,

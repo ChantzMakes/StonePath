@@ -203,9 +203,10 @@ pub fn ref_profiles(
 }
 
 fn z_range(pts: &[P3]) -> (f64, f64) {
-    pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
-        (lo.min(p.z), hi.max(p.z))
-    })
+    pts.iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p.z), hi.max(p.z))
+        })
 }
 
 /// The height [`crate::model::HeightFrom::Selection`] measures from: the
@@ -326,8 +327,7 @@ mod tests {
         let mut p = plate_project(vec![]);
         placed(&mut p);
         let mut r = face_ref(10.0);
-        r.missing =
-            Some("Pocket floor no longer found in block.step. Reselect the face.".into());
+        r.missing = Some("Pocket floor no longer found in block.step. Reselect the face.".into());
         let e = ref_profiles(&p, &p.setups[0], &r, 0).unwrap_err();
         assert_eq!(
             e.to_string(),

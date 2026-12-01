@@ -81,7 +81,11 @@ pub fn find_features(a: &Analysis, t: &[f64; 16]) -> Vec<Feature> {
     }
     for (i, &(fa, za)) in floors.iter().enumerate() {
         let face = &a.faces[fa as usize];
-        for l in face.loops.iter().filter(|l| !l.outer && l.step == Step::Drops) {
+        for l in face
+            .loops
+            .iter()
+            .filter(|l| !l.outer && l.step == Step::Drops)
+        {
             let opening = ring(&l.verts);
             for (j, &(fb, zb)) in floors.iter().enumerate() {
                 let c = xform(t, a.faces[fb as usize].centroid);

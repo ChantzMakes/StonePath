@@ -89,13 +89,16 @@ pub fn drill(ctx: &OpCtx, op: &DrillOp, warnings: &mut Vec<String>) -> Result<To
     }
 
     // Travel heights clear every hole: the highest of each, the lowest bottom.
-    let h = hole_heights.iter().skip(1).fold(hole_heights[0], |a, b| ResolvedHeights {
-        clearance: a.clearance.max(b.clearance),
-        retract: a.retract.max(b.retract),
-        feed: a.feed.max(b.feed),
-        top: a.top.max(b.top),
-        bottom: a.bottom.min(b.bottom),
-    });
+    let h = hole_heights
+        .iter()
+        .skip(1)
+        .fold(hole_heights[0], |a, b| ResolvedHeights {
+            clearance: a.clearance.max(b.clearance),
+            retract: a.retract.max(b.retract),
+            feed: a.feed.max(b.feed),
+            top: a.top.max(b.top),
+            bottom: a.bottom.min(b.bottom),
+        });
     let mut linker = Linker::new(h, &tool.feeds, &c.linking, tool.radius());
     let start = ctx.setup.stock.min_corner.xy();
     for i in order_points(&holes, start) {
@@ -264,7 +267,10 @@ mod tests {
         let mut p = plate_project(vec![]);
         let pts = [(40.0, 25.0), (5.0, 5.0), (40.0, 5.0), (5.0, 25.0)];
         for (i, &(x, y)) in pts.iter().enumerate() {
-            p.geometry.push(Profile { source: Default::default(), z: 0.0, hole: None,
+            p.geometry.push(Profile {
+                source: Default::default(),
+                z: 0.0,
+                hole: None,
                 id: 10 + i as u32,
                 layer: String::new(),
                 shape: Shape::Circle {

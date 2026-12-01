@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "StonePath",
-  "version": "0.1.0",
-  "identifier": "com.stonepath.app",
+  "version": "../package.json",
+  "identifier": "com.chantzmakes.stonepath",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
@@ -32,6 +32,30 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "ChantzMakes",
+    "category": "Productivity",
+    "shortDescription": "2D and 2.5D CAM for CNC milling",
+    "longDescription": "StonePath turns DXF drawings and 3D models into G-code for hobby CNC routers and mills, with a simulator to check the result before cutting.",
+    "homepage": "https://github.com/ChantzMakes/StonePath",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE_WITH_PUBLIC_KEY",
+      "endpoints": [
+        "https://github.com/ChantzMakes/StonePath/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

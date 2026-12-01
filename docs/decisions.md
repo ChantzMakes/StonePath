@@ -737,4 +737,45 @@ operation has a numeric `id` (`OpCommon.id`):
   any stock left above the stock bottom is leftover. Deltas cross the bridge as
   base64 f32, like the simulation patches.
 - **Toolpath visibility.** Each operation has an eye in the tree. Selecting operations
-  shows only their paths; the toolbar's **All paths** shows the others again, dimmed.
+  shows only their paths; **All paths** in the move legend shows the others again, dimmed (in the toolbar it wrapped the toolbar onto a second row over the model at 1280 px).
+
+## D55 — Installers and auto-update (M2 redesign, step 5)
+
+- **Built by GitHub Actions on a version tag** (`release.yml`), with `tauri-action`:
+  Windows NSIS (per-user, no administrator prompt), macOS `.dmg` for Apple silicon and
+  Intel (Intel cross-compiled on the Apple silicon runner), Linux AppImage and `.deb`
+  on Ubuntu 22.04 (the oldest glibc GitHub still offers, so the AppImage runs on more
+  distributions). All with `--features step`: users expect STEP, and OpenCASCADE is
+  built from source once per platform and then cached.
+- **Draft first.** The workflow only ever makes a draft release. Users see a version
+  when it is published by hand, after its installers have been tried.
+- **One version number**, `app/package.json`; `tauri.conf.json` reads it
+  (`"version": "../package.json"`). The workflow refuses a tag that doesn't match, or a
+  version with no section in `RELEASE_NOTES.md`. Those notes are written for users and
+  shown on the release page and in the update dialog; `CHANGELOG.md` stays the
+  developer record.
+- **Updater:** `tauri-plugin-updater` reads
+  `releases/latest/download/latest.json`, so only the latest published release is
+  offered. Updates are verified against the public key in `tauri.conf.json`; the
+  private key lives in the `TAURI_SIGNING_PRIVATE_KEY` secret and with the owner
+  (losing it strands installed copies). Update bundles are only made in release
+  builds (`tauri.release.conf.json`), so local `tauri build` needs no key.
+- **Nothing installs by itself.** On start (after 4 s, if not turned off) the app
+  checks quietly; a failure or "no update" shows nothing. A found update puts
+  **Update available: X** in the app bar; the dialog shows the notes and asks
+  **Install and restart** or **Later**, and unsaved changes are offered for saving
+  first. File ▸ Check for updates… always says what it found, errors included, in
+  words a user can act on. Windows installs passively (a progress window, no
+  questions), then the app restarts.
+- **Not code-signed yet** (owner's choice, 2026-12-01): no Apple Developer ID or
+  Windows certificate. macOS builds are ad-hoc signed (`signingIdentity: "-"`) so Apple
+  silicon will run them after **Open Anyway**; `INSTALL.md` walks users past
+  SmartScreen and Gatekeeper. Adding certificates later changes only the workflow
+  environment and the release config.
+- **Bundle identifier** `com.chantzmakes.stonepath`, like StoneSender's
+  `com.chantzmakes.stonesender`. The old `com.stonepath.app` ended in `.app`, which
+  macOS confuses with the application bundle extension. Nothing was released under
+  it, so no data moves.
+- The AppImage is the Linux build that updates itself. With the `.deb` the app still
+  says when a new version exists; if installing it from the app fails, the error and
+  `INSTALL.md` point to the releases page for the new `.deb`.

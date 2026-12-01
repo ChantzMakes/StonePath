@@ -337,3 +337,11 @@ select.ss-input { font-family: var(--font-sans); font-size: var(--type-body-size
   padding: var(--space-2) var(--space-3); background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
   border: 1px solid var(--line); border-radius: var(--radius-md); font-size: var(--type-label-size);
 }
+
+/* Updates (step 5): app bar notice, release notes, the auto-check option. */
+.sp-update-btn { display: inline-flex; align-items: center; gap: var(--space-2); }
+.sp-update-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--run); flex: none; }
+.sp-update-notes { margin-top: var(--space-3); padding: var(--space-3); background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-md); max-height: 240px; overflow: auto; }
+.sp-update-notes p { white-space: pre-wrap; margin: var(--space-2) 0 0; }
+.sp-check-row { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.sp-update-sample { max-width: 480px; margin-top: var(--space-3); }

@@ -204,7 +204,10 @@ mod tests {
         let s = &p.setups[0];
         let at = |from| HeightRef::new(from, -1.0);
         let none = HeightBasis::default();
-        assert_eq!(resolve_height(&at(HeightFrom::ModelTop), s, &none), Ok(-1.0));
+        assert_eq!(
+            resolve_height(&at(HeightFrom::ModelTop), s, &none),
+            Ok(-1.0)
+        );
         let e = resolve_height(&at(HeightFrom::ModelBottom), s, &none).unwrap_err();
         assert!(e.to_string().contains("machines no 3D model"), "{e}");
         let e = resolve_height(&at(HeightFrom::HoleBottom), s, &none).unwrap_err();
@@ -214,8 +217,14 @@ mod tests {
             hole: Some((-2.0, -12.0)),
         };
         assert_eq!(resolve_height(&at(HeightFrom::HoleTop), s, &hole), Ok(-3.0));
-        assert_eq!(resolve_height(&at(HeightFrom::HoleBottom), s, &hole), Ok(-13.0));
-        assert_eq!(resolve_height(&at(HeightFrom::Selection), s, &hole), Ok(-3.0));
+        assert_eq!(
+            resolve_height(&at(HeightFrom::HoleBottom), s, &hole),
+            Ok(-13.0)
+        );
+        assert_eq!(
+            resolve_height(&at(HeightFrom::Selection), s, &hole),
+            Ok(-3.0)
+        );
     }
 
     #[test]

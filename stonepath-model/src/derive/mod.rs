@@ -341,7 +341,11 @@ impl Analysis {
 
     /// Faces' areas, for tests and diagnostics.
     pub fn face_area(&self, f: u32) -> f64 {
-        self.faces[f as usize].tris.iter().map(|&t| self.tri_area(t)).sum()
+        self.faces[f as usize]
+            .tris
+            .iter()
+            .map(|&t| self.tri_area(t))
+            .sum()
     }
 }
 

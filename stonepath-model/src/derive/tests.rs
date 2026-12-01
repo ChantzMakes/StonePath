@@ -47,11 +47,18 @@ fn check_block(a: &Analysis, exact: bool) {
     for h in &a.holes {
         assert!((h.hole.radius - 4.0).abs() < if exact { 1e-6 } else { 1e-3 });
         assert!((h.hole.length - 20.0).abs() < 1e-6);
-        assert!(h.hole.open_start && h.hole.open_end, "through: {:?}", h.hole);
+        assert!(
+            h.hole.open_start && h.hole.open_end,
+            "through: {:?}",
+            h.hole
+        );
         assert_eq!(h.hole.approximate, !exact);
         let c = h.hole.start;
         assert!((c.x - 65.0).abs() < 1e-3, "{c:?}");
-        assert!((c.y - 12.0).abs() < 1e-3 || (c.y - 38.0).abs() < 1e-3, "{c:?}");
+        assert!(
+            (c.y - 12.0).abs() < 1e-3 || (c.y - 38.0).abs() < 1e-3,
+            "{c:?}"
+        );
     }
 
     // Features in a setup with the top at Z 0.
@@ -114,7 +121,15 @@ fn check_block(a: &Analysis, exact: bool) {
 
     // Section 7 below the top (model Z 13, under the upper floor at 15):
     // the block, the lower 20 × 14 pocket and both holes.
-    let r = derive(a, 1, "h", &GeometryKind::Section { z: -7.0 }, &[], &TOP_AT_0).unwrap();
+    let r = derive(
+        a,
+        1,
+        "h",
+        &GeometryKind::Section { z: -7.0 },
+        &[],
+        &TOP_AT_0,
+    )
+    .unwrap();
     assert_eq!(r.loops.len(), 4, "{:?}", r.loops.len());
     let rings: Vec<Vec<P2>> = r
         .loops
@@ -160,7 +175,16 @@ fn a_face_that_is_not_flat_is_refused_and_unknown_ids_say_so() {
     let a = fixture("block.stl");
     let e = derive(&a, 1, "h", &GeometryKind::FaceArea, &[9999], &TOP_AT_0).unwrap_err();
     assert_eq!(e.0, "face 9999 is not on this model");
-    let top = floor(&a, 20.0, a.faces.iter().filter(|f| f.normal[2] > 0.999 && (f.centroid[2] - 20.0).abs() < 1e-6).map(|f| f.area).next().unwrap());
+    let top = floor(
+        &a,
+        20.0,
+        a.faces
+            .iter()
+            .filter(|f| f.normal[2] > 0.999 && (f.centroid[2] - 20.0).abs() < 1e-6)
+            .map(|f| f.area)
+            .next()
+            .unwrap(),
+    );
     let e = derive(&a, 1, "h", &GeometryKind::Holes, &[top], &TOP_AT_0).unwrap_err();
     assert!(e.0.contains("not the wall of a hole"), "{e}");
 }
@@ -176,8 +200,15 @@ fn replacing_the_step_resolves_by_signature_and_reports_what_is_gone() {
     let refs = [
         derive(&a, 1, "h", &GeometryKind::FaceArea, &[lower], &TOP_AT_0).unwrap(),
         derive(&a, 1, "h", &GeometryKind::FaceOutline, &[lower], &TOP_AT_0).unwrap(),
-        derive(&a, 1, "h", &GeometryKind::Holes, &[a.holes[0].faces[0], a.holes[1].faces[0]], &TOP_AT_0)
-            .unwrap(),
+        derive(
+            &a,
+            1,
+            "h",
+            &GeometryKind::Holes,
+            &[a.holes[0].faces[0], a.holes[1].faces[0]],
+            &TOP_AT_0,
+        )
+        .unwrap(),
         derive(&a, 1, "h", &GeometryKind::Silhouette, &[], &TOP_AT_0).unwrap(),
     ];
 
@@ -191,11 +222,25 @@ fn replacing_the_step_resolves_by_signature_and_reports_what_is_gone() {
         assert_eq!(n.holes.len(), r.holes.len());
         assert!((xy_area(&n.loops) - xy_area(&r.loops)).abs() < 1e-6);
     }
-    let n = resolve(&b, &refs[0], &TOP_AT_0, "h2", "bracket.step", "Pocket floor");
+    let n = resolve(
+        &b,
+        &refs[0],
+        &TOP_AT_0,
+        "h2",
+        "bracket.step",
+        "Pocket floor",
+    );
     assert_eq!(n.ids, vec![lower_b]);
 
     let c = fixture("block_no_pocket.step");
-    let n = resolve(&c, &refs[0], &TOP_AT_0, "h3", "bracket.step", "Pocket floor");
+    let n = resolve(
+        &c,
+        &refs[0],
+        &TOP_AT_0,
+        "h3",
+        "bracket.step",
+        "Pocket floor",
+    );
     assert_eq!(
         n.missing.as_deref(),
         Some("Pocket floor no longer found in bracket.step. Reselect the face.")

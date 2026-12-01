@@ -1,0 +1,162 @@
+# Installers for Windows, macOS and Linux, with auto-update (M2 plan step 5,
+# decision D55). Push a tag vX.Y.Z whose version matches app/package.json;
+# this builds every installer with STEP support, signs the update bundles
+# and uploads them, with latest.json for the in-app updater, to a DRAFT
+# release. Nothing reaches users until the draft is published by hand.
+# RELEASING.md has the steps.
+#
+# Secrets (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           the update signing key (tauri signer generate)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+# The installers themselves are not code-signed yet; INSTALL.md says how to
+# open them. Certificates can be added to the build step's env later.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - id: v
+        name: Check the tag matches the app version
+        shell: bash
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          version=$(node -p "require('./app/package.json').version")
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Tag $tag does not match app/package.json version $version. Run 'npm version X.Y.Z --no-git-tag-version' in app/ first."
+            exit 1
+          fi
+          if ! grep -q "^## $version\b" RELEASE_NOTES.md; then
+            echo "::error::RELEASE_NOTES.md has no '## $version' section."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Release notes for this version
+        shell: bash
+        run: |
+          awk -v v="${{ steps.v.outputs.version }}" '
+            $0 ~ "^## " v "([^0-9.]|$)" { on=1; next }
+            on && /^## / { exit }
+            on { print }
+          ' RELEASE_NOTES.md > notes.md
+          cat notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    needs: prepare
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - name: macOS (Apple silicon)
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+          - name: macOS (Intel)
+            os: macos-latest
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+          - name: Linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf cmake
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # OpenCASCADE (STEP import) is compiled from source on the first build;
+      # the cache keeps it for the next release.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+          key: release-${{ matrix.target }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - run: npm ci
+        working-directory: app
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+
+      - name: Notes text
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo "body<<STONEPATH_NOTES_EOF"
+            cat notes.md
+            echo
+            echo "**Download:** Windows: the \`.exe\` · macOS: the \`.dmg\` (aarch64 for Apple silicon, x64 for Intel) · Linux: the \`.AppImage\` or \`.deb\`."
+            echo "First time? See [how to install](https://github.com/ChantzMakes/StonePath/blob/main/INSTALL.md). StonePath updates itself after that."
+            echo "STONEPATH_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: StonePath ${{ needs.prepare.outputs.version }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: --target ${{ matrix.target }} --features step --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json

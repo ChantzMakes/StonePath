@@ -13,6 +13,7 @@ import { ModelInspector, SetupModelSection } from "../project/ModelPanels";
 import { ViewCube } from "../viewport/ViewCube";
 import { MoveLegend, ViewToolbar } from "../viewport/ViewToolbar";
 import { CompareKeys } from "../viewport/SimCompare";
+import { UpdateBadge, UpdateNotes } from "../shell/UpdateNotice";
 import { FeatureList } from "../project/FindFeatures";
 import { FeatureTree, StatusIcon } from "../project/FeatureTree";
 import { HeightsDiagram, Inspector, WcsPicker } from "../project/Inspector";
@@ -210,6 +211,19 @@ export function ProjectSections({ theme }: { theme: "dark" | "light" }) {
         <div className="sp-compare">
           <CompareKeys r={{ nx: 450, ny: 300, delta: "", leftover_cells: 4210, gouge_cells: 0, max_leftover: 2, max_gouge: 0 }} />
         </div>
+      </Section>
+
+      <Section title="Updates" readme="App bar: Update available (with a run dot and the version) once a check finds one, then the download and restart. The dialog gives the running version, what's new and the start-up check option; Install and restart asks to save first.">
+        <div className="sp-row">
+          <UpdateBadge state={{ kind: "available", version: "0.2.0", current: "0.1.0", notes: "", date: null }} onOpen={() => toast("Would open the update dialog")} />
+          <UpdateBadge state={{ kind: "downloading", version: "0.2.0", done: 9_000_000, total: 20_000_000 }} onOpen={() => {}} />
+          <UpdateBadge state={{ kind: "restarting", version: "0.2.0" }} onOpen={() => {}} />
+        </div>
+        {theme === "dark" && (
+          <div className="sp-update-sample">
+            <UpdateNotes state={{ kind: "available", version: "0.2.0", current: "0.1.0", notes: "Find features now groups holes by diameter.\nFaster 2D Pocket on large drawings.", date: null }} />
+          </div>
+        )}
       </Section>
 
       {theme === "dark" && (

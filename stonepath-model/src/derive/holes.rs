@@ -91,7 +91,8 @@ fn trace_hole(
         dot(a.tri_normal(t), axis).abs() < tol::HOLE_WALL_SIN_TOL
             && a.tris[t as usize].iter().all(|&v| {
                 let p = a.pos[v as usize];
-                (radial(p) - radius).abs() <= tol::CIRCLE_FIT_TOL && depth(p) >= -tol::CIRCLE_FIT_TOL
+                (radial(p) - radius).abs() <= tol::CIRCLE_FIT_TOL
+                    && depth(p) >= -tol::CIRCLE_FIT_TOL
             })
     };
     let mut wall: HashSet<u32> = HashSet::new();
