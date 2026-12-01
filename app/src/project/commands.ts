@@ -2,7 +2,7 @@
 // (the input is never changed), or throws an Error whose message is shown to
 // the user. The store wraps them in undoable commands (store.ts).
 
-import type { Operation, Project, Setup, Tool } from "../model";
+import type { ModelPlacement, ModelRef, Operation, Project, Setup, Stock, Tool } from "../model";
 
 export const clone = <T>(v: T): T => structuredClone(v);
 
@@ -215,5 +215,55 @@ export function deleteSetup(p: Project, index: number): Project {
   if (p.setups.length < 2) throw new Error("A project keeps at least one setup once it has one");
   const q = clone(p);
   q.setups.splice(index, 1);
+  return q;
+}
+
+// ---------------------------------------------------------------- models ----
+
+/** Add an imported model. Returns the project and the model's id. */
+export function addModel(p: Project, model: Omit<ModelRef, "id">): { project: Project; id: number } {
+  const q = clone(p);
+  const models = (q.models ??= []);
+  const id = models.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+  models.push({ ...clone(model), id });
+  return { project: q, id };
+}
+
+/** Setups that machine a model. */
+export function modelUsers(p: Project, id: number): Setup[] {
+  return p.setups.filter((s) => s.placement?.model_id === id);
+}
+
+export function removeModel(p: Project, id: number): Project {
+  const users = modelUsers(p, id);
+  if (users.length)
+    throw new Error(`${users.map((s) => s.name).join(", ")} ${users.length > 1 ? "machine" : "machines"} this model. Choose another model for ${users.length > 1 ? "them" : "it"} first.`);
+  const q = clone(p);
+  q.models = (q.models ?? []).filter((m) => m.id !== id);
+  if (!q.models.length) delete q.models;
+  return q;
+}
+
+export function setModelVisible(p: Project, id: number, visible: boolean): Project {
+  const q = clone(p);
+  const m = q.models?.find((x) => x.id === id);
+  if (!m) throw new Error("That model no longer exists");
+  m.visible = visible;
+  return q;
+}
+
+/** Hold a model in a setup (or none), with the stock it gives. A WCS zero on
+ *  the model falls back to the stock's top corner when the model is removed. */
+export function setPlacement(p: Project, index: number, placement: ModelPlacement | null, stock?: Stock): Project {
+  const q = clone(p);
+  const s = q.setups[index];
+  if (!s) throw new Error("That setup no longer exists");
+  if (placement) {
+    s.placement = clone(placement);
+    if (stock) s.stock = clone(stock);
+  } else {
+    delete s.placement;
+    if (s.wcs_origin === "ModelTopFrontLeft" || s.wcs_origin === "ModelTopCenter") s.wcs_origin = "StockTopFrontLeft";
+  }
   return q;
 }

@@ -16,6 +16,7 @@ import "./legacy.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { installModelLoading } from "./models/importer";
 import { installAutoGenerate } from "./project/generate";
 import { Shell } from "./shell/Shell";
 import { applyTheme, useShell } from "./shell/store";
@@ -39,6 +40,7 @@ async function start() {
     legacy.startLegacy().catch(legacy.legacyStartFailed);
   };
   installAutoGenerate();
+  installModelLoading();
   root.render(
     <StrictMode>
       <Shell onReady={() => void startLegacy()} />

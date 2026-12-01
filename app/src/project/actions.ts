@@ -11,6 +11,8 @@ import {
   addSetup,
   deleteOps,
   deleteSetup,
+  modelUsers,
+  removeModel,
   deleteTool,
   duplicateOps,
   findOp,
@@ -100,6 +102,8 @@ export function describe(p: Project, sel: Selection): string {
     }
     case "setup":
       return `setup "${p.setups[sel.index]?.name ?? "?"}"`;
+    case "model":
+      return `model "${p.models?.find((m) => m.id === sel.id)?.name ?? "?"}"`;
     default:
       return "";
   }
@@ -113,7 +117,11 @@ export async function deleteSelected(sel: Selection = st().selection) {
     if (users.length) return toast(`The tool is used by: ${users.map((o) => o.name).join(", ")}`, "error");
   }
   if (sel.kind === "setup" && p.setups.length < 2) return toast("A project keeps at least one setup", "error");
-  if (sel.kind !== "ops" && sel.kind !== "tool" && sel.kind !== "setup") return;
+  if (sel.kind === "model") {
+    const users = modelUsers(p, sel.id);
+    if (users.length) return toast(`The model is machined by: ${users.map((s) => s.name).join(", ")}. Choose another model for them first.`, "error");
+  }
+  if (sel.kind !== "ops" && sel.kind !== "tool" && sel.kind !== "setup" && sel.kind !== "model") return;
   const what = describe(p, sel);
   let detail: string | undefined;
   if (sel.kind === "setup") {
@@ -125,6 +133,7 @@ export async function deleteSelected(sel: Selection = st().selection) {
     if (sel.kind === "ops") st().exec(`Delete ${what}`, (q) => deleteOps(q, sel.ids), { kind: "none" });
     else if (sel.kind === "tool") st().exec(`Delete ${what}`, (q) => deleteTool(q, sel.id), { kind: "none" });
     else if (sel.kind === "setup") st().exec(`Delete ${what}`, (q) => deleteSetup(q, sel.index), { kind: "none" });
+    else if (sel.kind === "model") st().exec(`Remove ${what}`, (q) => removeModel(q, sel.id), { kind: "models" });
   });
 }
 

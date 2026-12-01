@@ -23,7 +23,58 @@ export interface Profile {
   shape: Shape;
 }
 
-export type WcsOrigin = "StockTopFrontLeft" | "StockTopCenter" | "StockBottomFrontLeft" | "ModelOrigin";
+export type WcsOrigin =
+  | "StockTopFrontLeft"
+  | "StockTopCenter"
+  | "StockBottomFrontLeft"
+  | "ModelOrigin"
+  /** Placed 3D model's top, min X / min Y corner, and top centre (step 3). */
+  | "ModelTopFrontLeft"
+  | "ModelTopCenter"
+  /** `Setup.wcs_point`, picked in the viewport. */
+  | "Point";
+
+// ---------------------------------------------------- 3D models (step 3) ----
+
+export type ModelKind = "Mesh" | "Brep";
+
+export interface Box3 {
+  min: P3;
+  max: P3;
+}
+
+/** An imported model file (stonepath_core::model::ModelRef). */
+export interface ModelRef {
+  id: number;
+  name: string;
+  /** Desktop: full path. Browser: file name only. */
+  path: string;
+  hash: string;
+  kind: ModelKind;
+  units: string;
+  units_assumed: boolean;
+  /** In the file's own coordinates, mm. */
+  bbox: Box3;
+  visible: boolean;
+}
+
+export type AxisDir = "PosX" | "NegX" | "PosY" | "NegY" | "PosZ" | "NegZ";
+
+export type Orientation = { type: "Axis"; up: AxisDir } | { type: "Face"; face: number; normal: P3 };
+
+export type StockMode =
+  | { type: "Relative"; side: number; top: number; bottom: number }
+  | { type: "Fixed"; size: P3; offset: P3 };
+
+export interface ModelPlacement {
+  model_id: number;
+  orientation: Orientation;
+  /** Model → setup coordinates, 4×4 column-major (three.js Matrix4.elements). */
+  transform: number[];
+  /** The model's box in setup coordinates. */
+  model_box: Box3;
+  stock: StockMode;
+}
 
 export interface Stock {
   size: P3;
@@ -45,8 +96,12 @@ export interface PostConfig {
 export interface Setup {
   name: string;
   wcs_origin: WcsOrigin;
+  /** For wcs_origin "Point". */
+  wcs_point?: P3;
   stock: Stock;
   post: PostConfig;
+  /** The 3D model this setup machines, and how it is held. */
+  placement?: ModelPlacement;
   operations: Operation[];
 }
 
@@ -244,6 +299,8 @@ export interface Project {
   setups: Setup[];
   tools: Tool[];
   geometry: Profile[];
+  /** Imported 3D models; absent in older files. */
+  models?: ModelRef[];
   /** Absent until the user enters machine limits. */
   machine?: Machine;
 }
@@ -384,6 +441,18 @@ export function wcsOrigin(s: Setup): P3 {
       return { x: k.min_corner.x, y: k.min_corner.y, z: k.min_corner.z };
     case "ModelOrigin":
       return { x: 0, y: 0, z: 0 };
+    case "ModelTopFrontLeft": {
+      const b = s.placement?.model_box;
+      return b ? { x: b.min.x, y: b.min.y, z: b.max.z } : { x: k.min_corner.x, y: k.min_corner.y, z: top };
+    }
+    case "ModelTopCenter": {
+      const b = s.placement?.model_box;
+      return b
+        ? { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: b.max.z }
+        : { x: k.min_corner.x + k.size.x / 2, y: k.min_corner.y + k.size.y / 2, z: top };
+    }
+    case "Point":
+      return s.wcs_point ?? { x: 0, y: 0, z: 0 };
   }
 }
 

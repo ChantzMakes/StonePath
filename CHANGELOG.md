@@ -1,5 +1,49 @@
 # Changelog
 
+## M2 redesign, step 3 — 3D model import and viewport (2026-11-30)
+
+- **Import 3D models** (File ▸ Import model…, or Import model… in the Models inspector):
+  STL, OBJ, 3MF and, in builds with the `step` feature, STEP. New crate
+  `stonepath-model`.
+  - STL and OBJ don't record units, so StonePath asks (millimetres or inches) and
+    remembers the answer. 3MF and STEP units come from the file.
+  - The import runs off the UI thread, with its stage in the app bar ("Importing
+    block.step: Triangulating").
+  - Errors say what to do, e.g. "This STEP file has no solid bodies. Export it as a solid
+    and try again."
+  - STEP keeps its real B-rep faces and edges (triangulated at 0.01 mm). A mesh gets
+    faces from coplanar triangles and edges where faces meet at more than 20°.
+  - The project keeps a reference to the file (path and content hash) and reloads it on
+    open, warning if the file has changed.
+- **Models in the tree**, each with an eye to show or hide it, a context menu, and
+  Remove (refused while a setup machines the model).
+- **Setup ▸ Model:** choose the model a setup machines.
+  - **Up:** a model axis, or **Pick top face** (the clicked face's outward normal
+    becomes +Z).
+  - **Stock:** around the model (side, top and bottom allowances) or a fixed block with
+    the model's position in it.
+  - The model's top sits at Z 0. Each change is one undoable command that updates the
+    stock, the WCS and the view together.
+- **WCS zero** can also be the model's top front-left corner, its top centre, or a picked
+  point (corners snap).
+- **New 3D viewport** (React Three Fiber), replacing the M2 viewer.
+  - Navigation: middle-drag or Shift+right-drag orbits, right-drag pans, the wheel zooms
+    to the cursor, F fits.
+  - A view cube (Top, Front, Right, … and Iso) with an axis triad, and a
+    Perspective / Orthographic toggle.
+  - Picking with a BVH. The Faces / Edges / Loops / Points filter decides what a click
+    picks; Shift+click adds, Ctrl+click removes, Esc clears. Hover shows what is under
+    the pointer.
+  - All colours come from theme tokens. Toolpaths are batched per operation and move
+    kind, and each kind (leads and ramps included) can be hidden.
+- **`opencascade-sys` is vendored and patched** (`vendor/opencascade-sys`, used through
+  `[patch.crates-io]`). Release 0.3.0 does not compile with MSVC against its own OCCT 7.8;
+  `vendor/opencascade-sys/STONEPATH.md` lists the changes.
+- **Test fixtures:** an 80 × 50 × 20 block with a stepped pocket, two holes and a chamfer,
+  built with OCCT in test code and committed as STEP, STL and 3MF.
+- Decision D53 records the conventions (placement, face and edge ids, units) and the
+  Windows OCCT build notes.
+
 ## M2 redesign, step 2 — Feature tree, inspector and project state (2026-11-29)
 
 - **Project store** (`app/src/project/`, Zustand) is the single source of truth. Every

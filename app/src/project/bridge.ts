@@ -12,4 +12,6 @@ export const legacy = {
   view: (_kind: "top" | "iso") => {},
   /** Frame a move in the view. */
   frameMove: (_m: ActiveMove) => {},
+  /** A click on a drawing profile in the view; `additive` toggles it. */
+  pickProfile: (_id: number, _additive: boolean) => {},
 };

@@ -1,4 +1,4 @@
-// The M2–M7 panels and viewer, hosted inside the React shell (shell/Shell.tsx)
+// The M2–M7 panels, hosted inside the React shell (shell/Shell.tsx)
 // until later steps replace them (M2 redesign, decision D48). The project
 // lives in the project store (project/store.ts); every change made here is
 // a store command, so it can be undone. What is left here: the drawing (DXF
@@ -20,14 +20,16 @@ import {
   type ToolLibrary,
 } from "./library";
 import { renderForm, type FieldSpec, type FormHandle, type RawValues } from "./forms";
-import { MOVE_KINDS, describeProfile, nextId, wcsOrigin, type Project, type SimInfo } from "./model";
+import { describeProfile, nextId, type Project, type SimInfo } from "./model";
 import { legacy } from "./project/bridge";
 import { clone, findOp, setGeometryRefs } from "./project/commands";
 import { useProject, type ProjectState } from "./project/store";
-import { useShell } from "./shell/store";
 import { ask, confirmDelete } from "./ui/Dialog";
 import { attempt, errText, toast } from "./ui/toast";
-import { KIND_TOKENS, Viewer, decodeHeights } from "./viewer";
+import { viewApi } from "./viewport/api";
+import { decodeHeights } from "./viewport/sim";
+import { useView } from "./viewport/store";
+import { useModels } from "./models/store";
 
 // ----------------------------------------------------------------- state ----
 
@@ -65,7 +67,6 @@ const S: State = {
 };
 
 let backend: Backend;
-let viewer: Viewer;
 
 const Q = () => useProject.getState();
 const P = () => Q().project;
@@ -145,8 +146,7 @@ const round = (v: number) => Math.round(v * 1000) / 1000;
 // -------------------------------------------------------------- drawing ----
 
 async function refreshGeometry() {
-  viewer.setOutlines(await backend.outlines(P().geometry));
-  viewer.setOutlinesVisible(!Q().outlinesHidden);
+  useView.getState().setOutlines(await backend.outlines(P().geometry));
 }
 
 async function importDxf() {
@@ -171,7 +171,7 @@ async function importDxf() {
     Q().setImportWarnings(r.result.warnings);
     Q().setPicked([]);
     await refreshGeometry();
-    viewer.view("top");
+    viewApi.view("top");
     toast(`Imported ${r.result.profiles.length} profile(s) from ${r.name}`);
   });
 }
@@ -612,9 +612,9 @@ async function startSim() {
   await busy(async () => {
     const info = await backend.simStart(P(), Q().setupIndex);
     S.sim = { info, t: 0, target: 0, playing: false, speed: 50, path: 0 };
-    viewer.setSim(info);
+    viewApi.setSim(info);
     render();
-    viewer.view("iso");
+    viewApi.view("iso");
   });
   await simSeekNow();
 }
@@ -622,7 +622,7 @@ async function startSim() {
 function stopSim() {
   if (!S.sim) return;
   S.sim = null;
-  viewer.setSim(null);
+  viewApi.setSim(null);
 }
 
 /** Bring the view to `S.sim.target`, catching up with later targets. */
@@ -635,11 +635,11 @@ async function simSeekNow() {
       const want = s.target;
       const f = await backend.simSeek(want);
       if (S.sim !== s) return;
-      if (f.patch) viewer.applyPatch(f.patch.rect, decodeHeights(f.patch.z));
+      if (f.patch) viewApi.applyPatch(f.patch.rect, decodeHeights(f.patch.z));
       s.t = f.t;
       s.path = f.path;
-      viewer.setToolMarker(f.pos, P().tools.find((t) => t.id === f.tool_id) ?? null);
-      viewer.render();
+      viewApi.setToolMarker(f.pos, P().tools.find((t) => t.id === f.tool_id) ?? null);
+      viewApi.redraw();
       updateSimBar();
       if (s.target === want) break;
     }
@@ -732,25 +732,6 @@ function updateSimBar() {
   simBar.op.textContent = s.info.ops[s.path] ?? "";
 }
 
-// ------------------------------------------------------------- toolbar ----
-
-function renderToolbar() {
-  const bar = $("view-toolbar");
-  bar.replaceChildren(
-    button("Top", () => viewer.view("top")),
-    button("Iso", () => viewer.view("iso")),
-    button("Simulate", () => void startSim(), { title: "Remove stock along the toolpaths of the shown setup and play it back" }),
-    h("span", { className: "sep" }),
-    ...MOVE_KINDS.map((k) => {
-      const cb = h("input", { type: "checkbox", checked: true });
-      cb.addEventListener("change", () => viewer.setKindVisible(k, cb.checked));
-      const sw = h("span", { className: "swatch" });
-      sw.style.background = `var(--${KIND_TOKENS[k]})`;
-      return h("label", { className: "legend" }, cb, sw, k);
-    }),
-  );
-}
-
 // ---------------------------------------------------------------- boot ----
 
 function baseName(p: string): string {
@@ -767,23 +748,6 @@ function follow() {
       renderSimBar();
     }
     if (s.project.geometry !== b.project.geometry) void refreshGeometry();
-    const setup = s.project.setups[s.setupIndex] ?? null;
-    const before = b.project.setups[b.setupIndex] ?? null;
-    if (setup?.stock !== before?.stock || setup?.wcs_origin !== before?.wcs_origin) {
-      viewer.setStock(setup?.stock ?? null);
-      viewer.setWcs(setup ? wcsOrigin(setup) : null);
-    }
-    if (s.output !== b.output || s.setupIndex !== b.setupIndex)
-      viewer.setPaths(s.output && s.output.setup === s.setupIndex ? s.output.paths : null);
-    if (s.selection !== b.selection || s.output !== b.output || s.setupIndex !== b.setupIndex)
-      viewer.highlightOps(s.selection.kind === "ops" ? s.selection.ids : null);
-    if (s.activeMove !== b.activeMove || s.output !== b.output) {
-      const m = s.activeMove?.ref;
-      viewer.highlightMove(m && m.first !== null && m.last !== null ? [m.first, m.last] : null);
-    }
-    if (s.outlinesHidden !== b.outlinesHidden) viewer.setOutlinesVisible(!s.outlinesHidden);
-    const picks = currentPicks(s);
-    if (picks !== currentPicks(b)) viewer.setSelection(picks);
     if (projectChanged || s.picked !== b.picked || s.geometryEdit !== b.geometryEdit || s.importWarnings !== b.importWarnings)
       render();
     if (s.path !== b.path || s.dirty !== b.dirty)
@@ -794,7 +758,6 @@ function follow() {
 /** Called once by the shell after it has rendered the host elements. */
 export async function startLegacy() {
   backend = await getBackend();
-  viewer = new Viewer($("viewer"));
   Object.assign(legacy, {
     importDxf: () => void importDxf(),
     openLibrary: () => void openLibrary(),
@@ -805,33 +768,23 @@ export async function startLegacy() {
         document.getElementById("sec-tools")?.scrollIntoView({ block: "nearest" });
       }),
     startSim: () => void startSim(),
-    view: (k: "top" | "iso") => viewer.view(k),
+    view: (k: "top" | "iso") => viewApi.view(k),
     frameMove: (m: { ref: { first: number | null; last: number | null } }) => {
-      if (m.ref.first !== null && m.ref.last !== null) viewer.frameVerts(m.ref.first, m.ref.last);
+      if (m.ref.first !== null && m.ref.last !== null) viewApi.frameVerts(m.ref.first, m.ref.last);
     },
-  });
-  // Colours come from the theme's CSS variables: redraw when it changes.
-  useShell.subscribe((now, before) => {
-    if (now.theme !== before.theme) viewer.applyTheme();
-  });
-  viewer.onPick = (id, additive) => {
     // Picking adds/removes by default while editing an op's geometry.
-    toggleSelect(id, additive || Q().geometryEdit !== null);
-  };
+    pickProfile: (id: number, additive: boolean) => toggleSelect(id, additive || Q().geometryEdit !== null),
+  });
   follow();
-  renderToolbar();
   render();
-  const s = P().setups[Q().setupIndex];
-  viewer.setStock(s?.stock ?? null);
-  viewer.setWcs(s ? wcsOrigin(s) : null);
   await refreshGeometry();
-  viewer.view("top");
+  viewApi.view((P().models ?? []).length ? "iso" : "top");
   window.addEventListener("beforeunload", (e) => {
     if (Q().dirty) e.preventDefault();
   });
   document.body.dataset.backend = backend.kind;
   // Dev builds only: handle for inspecting state from the dev tools.
-  if (import.meta.env.DEV) Object.assign(window, { __stonepath: { S, viewer, store: useProject } });
+  if (import.meta.env.DEV) Object.assign(window, { __stonepath: { S, view: viewApi, viewState: useView, models: useModels, store: useProject } });
 }
 
 /** Show an error from starting up where the user sees messages. */

@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod jobs;
+pub mod models;
 
 use serde::Serialize;
 use std::path::PathBuf;
@@ -266,6 +267,38 @@ fn generate_paths(id: u64) -> Result<tauri::ipc::Response, String> {
     jobs::paths(id).map(tauri::ipc::Response::new)
 }
 
+/// Ask for a model file. Returns its path, or `None` if cancelled; the page
+/// then asks for units if the format has none and starts the import.
+#[tauri::command]
+async fn pick_model(app: AppHandle) -> Result<Option<String>, String> {
+    let Some(f) = app
+        .dialog()
+        .file()
+        .set_title("Import model")
+        .add_filter("3D model", &["step", "stp", "stl", "3mf", "obj"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    Ok(Some(to_path(f)?.display().to_string()))
+}
+
+#[tauri::command]
+fn model_import_start(args: models::StartArgs) -> u64 {
+    models::start(args)
+}
+
+#[tauri::command]
+fn model_import_status(id: u64) -> Result<models::ImportStatus, String> {
+    models::status(id)
+}
+
+/// The display mesh: raw bytes (an ArrayBuffer in the page), not JSON.
+#[tauri::command]
+fn model_mesh(id: u64) -> Result<tauri::ipc::Response, String> {
+    models::mesh(id).map(tauri::ipc::Response::new)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -288,7 +321,11 @@ pub fn run() {
             generate_status,
             generate_cancel,
             generate_paths,
-            open_project_path
+            open_project_path,
+            pick_model,
+            model_import_start,
+            model_import_status,
+            model_mesh
         ])
         .run(tauri::generate_context!())
         .expect("error while running StonePath");

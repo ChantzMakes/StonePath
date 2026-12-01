@@ -232,6 +232,9 @@ fn wcs_desc(w: WcsOrigin) -> &'static str {
         WcsOrigin::StockTopCenter => "stock top, center",
         WcsOrigin::StockBottomFrontLeft => "stock bottom, front-left corner",
         WcsOrigin::ModelOrigin => "model origin",
+        WcsOrigin::ModelTopFrontLeft => "model top, front-left corner",
+        WcsOrigin::ModelTopCenter => "model top, center",
+        WcsOrigin::Point => "picked point",
     }
 }
 

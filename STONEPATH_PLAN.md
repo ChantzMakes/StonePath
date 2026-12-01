@@ -223,7 +223,7 @@ Full plan: `docs/STONEPATH_M2_PLAN.md`. It replaces the M2 viewer app above; the
 - [x] Step 0 — Inputs and decisions (2026-11-29): design system in `app/src/theme/stonesender/`, decisions D44–D47.
 - [x] Step 1 — Theme and app shell (2026-11-29): React shell in the StoneSender theme, hosting the M2–M7 panels until steps 2–3 (decision D48).
 - [x] Step 2 — Feature tree, inspector and project state (2026-11-29): Zustand project store with undo, derived op status, feature tree, inspector, background generation with cancel, project files (decisions D49–D52). Playwright frame-time test passes (p95 16.7 ms while generating 5 operations).
-- [ ] Step 3 — 3D model import and viewport
+- [x] Step 3 — 3D model import and viewport (2026-11-30): crate `stonepath-model` (STL, OBJ, 3MF; STEP through a vendored, MSVC-patched `opencascade-sys`), setup placement with Pick top face, R3F viewport with view cube and BVH picking (decision D53). Fixture block imports at size from all three formats; the STEP pocket floor is one B-rep face and the STL floor one coplanar group; a 1M-triangle mesh orbits at 59.7 fps (p95 16.8 ms). Desktop app with STEP still to be tried by hand (TESTLOG.md).
 - [ ] Step 4 — 2.5D machining geometry from 3D models
 
 ## 11. Conventions for Claude Code

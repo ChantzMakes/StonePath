@@ -20,6 +20,9 @@ import { cancelGenerate, generate, post } from "../project/generate";
 import { Inspector } from "../project/Inspector";
 import { findMove, moveOfLine } from "../project/paths";
 import { freshOutput, postBlocked, projectName, useProject } from "../project/store";
+import { importModel } from "../models/importer";
+import { useModels } from "../models/store";
+import { Viewport } from "../viewport/Viewport";
 import { useShell, type Mode } from "./store";
 
 const MODES: { value: Mode; label: string; title: string }[] = [
@@ -151,6 +154,9 @@ function TopBar() {
         submenu: recent.map((p) => ({ label: projectName(p), title: p, onSelect: () => void openRecent(p) })),
       },
       "separator",
+      { label: "Import model…", title: "STEP, STL, 3MF or OBJ", onSelect: () => void importModel() },
+      { label: "Import DXF…", onSelect: () => legacy.importDxf() },
+      "separator",
       { label: "Save", shortcut: "Ctrl+S", onSelect: () => void save(false) },
       { label: "Save as…", shortcut: "Ctrl+Shift+S", onSelect: () => void save(true) },
     ];
@@ -174,6 +180,7 @@ function TopBar() {
       </Button>
       <Seg label="Workspace" options={MODES} value={mode} onChange={setMode} />
       <Spacer />
+      <ImportProgress />
       <GenerateControls />
       <Button
         className="ss-btn-quiet"
@@ -186,6 +193,20 @@ function TopBar() {
         Post…
       </Button>
     </AppBar>
+  );
+}
+
+/** A model import the user started: its file and stage. */
+function ImportProgress() {
+  const job = useModels((s) => s.importing);
+  if (!job) return null;
+  return (
+    <div className="sp-progress" role="status" aria-live="polite">
+      <span className="sp-spinner" aria-hidden="true" />
+      <span title={job.name}>
+        Importing {job.name}: {job.stage}
+      </span>
+    </div>
   );
 }
 
@@ -247,10 +268,8 @@ const LeftHosts = memo(function LeftHosts() {
 const ViewportHosts = memo(function ViewportHosts() {
   return (
     <>
-      <div id="viewer" />
-      <div id="view-toolbar" />
+      <Viewport />
       <div id="sim-bar" hidden />
-      <div id="view-hint">Drag: rotate · Right-drag: pan · Wheel: zoom · Click an outline to pick it</div>
       <div id="toast" role="status" aria-live="polite" />
     </>
   );

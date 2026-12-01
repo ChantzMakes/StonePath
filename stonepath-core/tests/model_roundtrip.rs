@@ -127,9 +127,44 @@ fn full_project() -> Project {
     Project {
         format_version: PROJECT_FORMAT_VERSION,
         units: Units::Inch,
+        // A STEP block on its front face, with a picked WCS point.
+        models: vec![ModelRef {
+            id: 1,
+            name: "block.step".into(),
+            path: "C:/parts/block.step".into(),
+            hash: "0123456789abcdef".into(),
+            kind: ModelKind::Brep,
+            units: "mm".into(),
+            units_assumed: false,
+            bbox: Box3 {
+                min: P3::new(0.0, 0.0, 0.0),
+                max: P3::new(80.0, 50.0, 20.0),
+            },
+            visible: true,
+        }],
         setups: vec![Setup {
             name: "Setup 1".into(),
-            wcs_origin: WcsOrigin::StockTopFrontLeft,
+            wcs_origin: WcsOrigin::Point,
+            wcs_point: Some(P3::new(1.5, -2.25, 0.0)),
+            placement: Some(ModelPlacement {
+                model_id: 1,
+                orientation: Orientation::Face {
+                    face: 7,
+                    normal: P3::new(0.0, -1.0, 0.0),
+                },
+                transform: [
+                    1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -50.0,
+                    1.0,
+                ],
+                model_box: Box3 {
+                    min: P3::new(0.0, 0.0, -50.0),
+                    max: P3::new(80.0, 20.0, 0.0),
+                },
+                stock: StockMode::Fixed {
+                    size: P3::new(60.0, 40.0, 12.0),
+                    offset: P3::new(2.0, 2.0, 1.0),
+                },
+            }),
             stock: Stock {
                 size: P3::new(60.0, 40.0, 12.0),
                 min_corner: P3::new(-5.0, -5.0, -12.0),
@@ -202,6 +237,11 @@ fn full_project_round_trips() {
     full.assign_op_ids();
     let p = roundtrip(&full);
     assert_eq!(p.setups[0].operations.len(), 10);
+    assert_eq!(p.models[0].kind, ModelKind::Brep);
+    assert!(matches!(
+        p.setups[0].placement.as_ref().unwrap().orientation,
+        Orientation::Face { face: 7, .. }
+    ));
 }
 
 #[test]

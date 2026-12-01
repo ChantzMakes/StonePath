@@ -1,0 +1,25 @@
+[package]
+name = "stonepath-model"
+description = "3D model import for StonePath: STL, OBJ, 3MF, and STEP (feature `step`)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# STEP import through OCCT (decision D46). Needs CMake and a C++ compiler.
+step = ["dep:opencascade", "dep:opencascade-sys", "dep:cxx", "dep:glam"]
+
+[dependencies]
+stonepath-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+stl_io = "0.11"
+tobj = "4"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+# `opencascade` builds the test fixtures; the importer uses the raw bindings.
+opencascade = { version = "0.3", optional = true }
+opencascade-sys = { version = "0.3", optional = true, features = ["builtin"] }
+cxx = { version = "1", optional = true }
+glam = { version = "0.24", optional = true }

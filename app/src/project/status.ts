@@ -2,7 +2,8 @@
 // operation is up to date when what it reads is the same as when it was last
 // generated. What it reads matches the generator's cache key
 // (app/src-tauri/src/jobs.rs `input_hash`): the operation, its tool, the
-// profiles it references, the units and its setup without the operations;
+// profiles it references, the units and its setup without the operations
+// (stock, WCS, post and model placement);
 // rest machining also reads the operations before it and every tool and
 // profile. So editing a stepdown marks only that operation, and editing a
 // tool marks only the operations using it. Undo brings the old status back.
@@ -18,7 +19,14 @@ export interface GenRecord {
   result: "UpToDate" | "Warning" | "Error";
 }
 
-const setupInputs = (s: Setup) => ({ name: s.name, wcs: s.wcs_origin, stock: s.stock, post: s.post });
+const setupInputs = (s: Setup) => ({
+  name: s.name,
+  wcs: s.wcs_origin,
+  point: s.wcs_point ?? null,
+  stock: s.stock,
+  post: s.post,
+  placement: s.placement ?? null,
+});
 
 /** Everything operation `op` of `setup` reads, as a string. */
 export function opFingerprint(p: Project, setup: Setup, op: Operation): string {

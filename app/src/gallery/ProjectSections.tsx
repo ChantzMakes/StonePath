@@ -4,8 +4,14 @@
 
 import { useState } from "react";
 import { parseFields, toRaw, type FieldSpec, type RawValues } from "../forms";
-import { newProject, toolFromValues, type Project, type ToolValues, type WcsOrigin } from "../model";
-import { addOp, addTool, createSetup, setSuppressed } from "../project/commands";
+import { newProject, toolFromValues, type ModelRef, type Project, type ToolValues, type WcsOrigin } from "../model";
+import { addModel, addOp, addTool, createSetup, setSuppressed } from "../project/commands";
+import { boxMesh } from "../models/boxmesh";
+import { decodeMesh } from "../models/mesh";
+import { useModels } from "../models/store";
+import { ModelInspector, SetupModelSection } from "../project/ModelPanels";
+import { ViewCube } from "../viewport/ViewCube";
+import { MoveLegend, ViewToolbar } from "../viewport/ViewToolbar";
 import { FeatureTree, StatusIcon } from "../project/FeatureTree";
 import { HeightsDiagram, Inspector, WcsPicker } from "../project/Inspector";
 import { OP_KINDS, opFormValues } from "../project/opkinds";
@@ -47,11 +53,25 @@ export function demoProject(): Project {
     p = r.project;
     ids.push(r.id);
   }
+  p = addModel(p, DEMO_MODEL).project;
   return setSuppressed(p, [ids[2]], true);
 }
 
+/** A 40 × 30 × 10 block, as if imported from an STL (its mesh is made here). */
+const DEMO_MODEL: Omit<ModelRef, "id"> = {
+  name: "demo-block.stl",
+  path: "demo-block.stl",
+  hash: "demo",
+  kind: "Mesh",
+  units: "mm",
+  units_assumed: true,
+  bbox: { min: { x: 0, y: 0, z: 0 }, max: { x: 40, y: 30, z: 10 } },
+  visible: true,
+};
+
 /** Put the demo project in the store, with its pocket selected. */
 export function loadDemo() {
+  useModels.getState().set(1, { state: "ready", path: DEMO_MODEL.path, hash: DEMO_MODEL.hash, mesh: decodeMesh(boxMesh(40, 30, 10)) });
   useProject.getState().load(demoProject(), "demo.stonepath.json");
   const pocket = useProject.getState().project.setups[0].operations[1];
   useProject.getState().select({ kind: "ops", ids: [pocket.id!] });
@@ -159,6 +179,28 @@ export function ProjectSections({ theme }: { theme: "dark" | "light" }) {
       <Section title="Heights diagram" readme="Side view of an operation's five heights against the stock, labelled in work Z.">
         {op && setup && <HeightsDiagram heights={op.heights} setup={setup} />}
       </Section>
+
+      <Section title="View cube" readme="Top right of the viewport; turns with the camera. Click a face for that view, Iso for isometric. The triad uses the axis tokens.">
+        <div className="gl-viewport gl-viewport-cube">
+          <ViewCube />
+        </div>
+      </Section>
+
+      <Section title="Viewport toolbar and move legend" readme="Selection filter (Faces, Edges, Loops, Points), projection, Fit (F), Simulate; each move kind can be hidden.">
+        <div className="gl-viewport">
+          <ViewToolbar />
+          <MoveLegend />
+        </div>
+      </Section>
+
+      {theme === "dark" && (
+        <Section title="Model panels (live)" readme="A setup's Model section (which model, which way up, the stock around it) and a model's own inspector, on the demo block.">
+          <div className="gl-inspector">
+            <div className="sp-insp">{setup && <SetupModelSection index={0} />}</div>
+            <ModelInspector id={1} />
+          </div>
+        </Section>
+      )}
     </>
   );
 }

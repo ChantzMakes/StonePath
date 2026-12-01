@@ -73,11 +73,13 @@ pub fn plate_project(ops: Vec<Operation>) -> Project {
         setups: vec![Setup {
             name: "Setup 1".into(),
             wcs_origin: WcsOrigin::StockTopFrontLeft,
+            wcs_point: None,
             stock: Stock {
                 size: P3::new(60.0, 40.0, 8.0),
                 min_corner: P3::new(-5.0, -5.0, -8.0),
             },
             post: PostConfig::default(),
+            placement: None,
             operations: ops,
         }],
         tools: vec![tool6()],

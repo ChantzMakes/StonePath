@@ -44,6 +44,24 @@ pub fn wcs_origin(setup: &Setup) -> P3 {
         ),
         WcsOrigin::StockBottomFrontLeft => P3::new(s.min_corner.x, s.min_corner.y, s.bottom_z()),
         WcsOrigin::ModelOrigin => P3::new(0.0, 0.0, 0.0),
+        // Without a placed model these fall back to the stock: the setup
+        // form only offers them when a model is placed.
+        WcsOrigin::ModelTopFrontLeft => match &setup.placement {
+            Some(m) => P3::new(m.model_box.min.x, m.model_box.min.y, m.model_box.max.z),
+            None => P3::new(s.min_corner.x, s.min_corner.y, s.top_z()),
+        },
+        WcsOrigin::ModelTopCenter => match &setup.placement {
+            Some(m) => {
+                let (a, b) = (m.model_box.min, m.model_box.max);
+                P3::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, b.z)
+            }
+            None => P3::new(
+                s.min_corner.x + s.size.x * 0.5,
+                s.min_corner.y + s.size.y * 0.5,
+                s.top_z(),
+            ),
+        },
+        WcsOrigin::Point => setup.wcs_point.unwrap_or(P3::new(0.0, 0.0, 0.0)),
     }
 }
 

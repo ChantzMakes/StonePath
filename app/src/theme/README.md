@@ -72,10 +72,41 @@ Forms use `SpecForm` (`src/ui/SpecForm.tsx`) with the `ss-field` layout above.
   labelled in work Z; lines use `ink-muted`, the stock `surface-sunken` and `line-strong`.
 - Placeholder feeds carry the hint "Placeholder — set for your material".
 
+## Viewport (`sp-viewport-inner`, `src/viewport/`)
+
+The 3D view (React Three Fiber, Z up). Every colour is a token read from the computed CSS
+variables (`viewport/colors.ts`) and re-read when the theme changes: model `ink-muted` with
+`line` edges, hover `brand-soft`, selected `brand`, stock `line-strong` (translucent),
+WCS and triad `axis-x/y/z`, feed `ink-muted`, rapids dashed `line-strong`, the selected
+operation's path `brand`.
+
+- **Toolbar** (`sp-view-toolbar`, top left): Select filter Faces / Edges / Loops /
+  Points (`Seg`), Persp / Ortho, Fit (F), Simulate.
+- **Move legend** (`sp-view-legend`, bottom): one checkbox per move kind with its colour
+  swatch; leads and ramps can be hidden.
+- **View cube** (`sp-viewcube`, top right): CSS 3D faces turned with the camera; a face
+  click shows that view, Iso the isometric one. Only faces turned towards the viewer take
+  clicks. The axis triad beside it uses the axis tokens.
+- **Hint** (`sp-view-hint`): navigation help, what is under the pointer, or, in `brand`
+  (`sp-view-request`), what a waiting pick wants ("Click the face … that should face up").
+
+## Model panels (`project/ModelPanels.tsx`)
+
+- **Setup ▸ Model:** a select of the project's models ("The 2D drawing only" first), Up
+  (an axis, or the picked face) with **Pick top face**, and the stock: `Seg` Around the
+  model (Sides / Top / Bottom allowances) or Fixed size (size and the model's position in
+  it). Fields apply on blur or Enter; a bad value shows `ss-field-error` and changes
+  nothing.
+- **Model inspector:** name and path, kind, size, units (and whether they were chosen on
+  import), face / edge / triangle counts, which setups machine it, Show/Hide and Remove.
+- **WCS picker** gains Model top front-left, Model top centre and Picked point once a
+  setup holds a model.
+
 ## Generate progress (`sp-progress`)
 
 In the app bar while generating: a spinner, "Generating n of m: name", a bar in `brand`
-and Cancel. Cancel stops before the next operation and changes nothing.
+and Cancel. Cancel stops before the next operation and changes nothing. A model import
+shows the same way: "Importing block.step: Triangulating".
 
 ## Toolbar (`ss-toolbar`)
 

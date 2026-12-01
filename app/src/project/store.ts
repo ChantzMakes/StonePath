@@ -10,7 +10,7 @@
 // regenerates by itself unless the user turns Auto-generate on (generate.ts).
 
 import { create } from "zustand";
-import type { Estimate, Issue, Project } from "../model";
+import type { Estimate, Issue, P3, Project } from "../model";
 import { newProject } from "../model";
 import { findOp, withOpIds } from "./commands";
 import type { EditableType } from "./opkinds";
@@ -21,6 +21,7 @@ import type { JobReport } from "../backend";
 export type Selection =
   | { kind: "none" }
   | { kind: "models" }
+  | { kind: "model"; id: number }
   | { kind: "setup"; index: number }
   | { kind: "tool"; id: number }
   | { kind: "ops"; ids: number[] }
@@ -59,6 +60,20 @@ export interface Job {
   cancelling: boolean;
 }
 
+/** Something picked on a 3D model in the viewport: a face, an edge or a
+ *  point (in setup coordinates). Not part of the project and not undone. */
+export type ModelPick =
+  | { model: number; kind: "face"; id: number }
+  | { model: number; kind: "edge"; id: number }
+  | { model: number; kind: "point"; point: P3 };
+
+export const samePick = (a: ModelPick, b: ModelPick) =>
+  a.model === b.model &&
+  a.kind === b.kind &&
+  (a.kind === "point"
+    ? b.kind === "point" && a.point.x === b.point.x && a.point.y === b.point.y && a.point.z === b.point.z
+    : (a as { id: number }).id === (b as { id: number }).id);
+
 /** A move picked from Messages or the G-code (highlighted in the view). */
 export interface ActiveMove {
   ref: MoveRef;
@@ -84,6 +99,8 @@ export interface ProjectState {
   selection: Selection;
   /** Profiles picked in the view (used by new operations). */
   picked: number[];
+  /** Faces, edges and points picked on 3D models in the view. */
+  modelPicks: ModelPick[];
   /** Operation whose geometry view picks change (its Geometry tab is open). */
   geometryEdit: number | null;
   undoStack: Command[];
@@ -108,6 +125,7 @@ export interface ProjectState {
   select(sel: Selection): void;
   setSetup(i: number): void;
   setPicked(ids: number[]): void;
+  setModelPicks(picks: ModelPick[]): void;
   setGeometryEdit(id: number | null): void;
   setActiveMove(m: ActiveMove | null): void;
   setAutoGenerate(on: boolean): void;
@@ -134,6 +152,8 @@ function validSelection(p: Project, sel: Selection): Selection {
       return sel.index < p.setups.length ? sel : { kind: "none" };
     case "tool":
       return p.tools.some((t) => t.id === sel.id) ? sel : { kind: "none" };
+    case "model":
+      return p.models?.some((m) => m.id === sel.id) ? sel : { kind: "models" };
     case "ops": {
       const ids = sel.ids.filter((id) => findOp(p, id));
       return ids.length ? { kind: "ops", ids } : { kind: "none" };
@@ -154,7 +174,9 @@ export const useProject = create<ProjectState>((set, get) => {
     if (selection.kind === "ops") setupIndex = findOp(p, selection.ids[0])!.setup;
     if (selection.kind === "setup") setupIndex = selection.index;
     const geometryEdit = s.geometryEdit !== null && findOp(p, s.geometryEdit) ? s.geometryEdit : null;
-    return { project: p, dirty: json(p) !== s.saved, selection, setupIndex, geometryEdit, activeMove: null };
+    const ids = new Set((p.models ?? []).map((m) => m.id));
+    const modelPicks = s.modelPicks.every((k) => ids.has(k.model)) ? s.modelPicks : s.modelPicks.filter((k) => ids.has(k.model));
+    return { project: p, dirty: json(p) !== s.saved, selection, setupIndex, geometryEdit, activeMove: null, modelPicks };
   };
   return {
     project: fresh,
@@ -164,6 +186,7 @@ export const useProject = create<ProjectState>((set, get) => {
     setupIndex: 0,
     selection: { kind: "none" },
     picked: [],
+    modelPicks: [],
     geometryEdit: null,
     undoStack: [],
     redoStack: [],
@@ -208,6 +231,7 @@ export const useProject = create<ProjectState>((set, get) => {
         setupIndex: 0,
         selection: { kind: "none" },
         picked: [],
+        modelPicks: [],
         geometryEdit: null,
         undoStack: [],
         redoStack: [],
@@ -232,6 +256,7 @@ export const useProject = create<ProjectState>((set, get) => {
     },
     setSetup: (i) => set({ setupIndex: clampSetup(get().project, i) }),
     setPicked: (picked) => set({ picked: [...picked].sort((a, b) => a - b) }),
+    setModelPicks: (modelPicks) => set({ modelPicks }),
     setGeometryEdit: (geometryEdit) => set({ geometryEdit }),
     setActiveMove: (activeMove) => set({ activeMove }),
     setAutoGenerate(on) {

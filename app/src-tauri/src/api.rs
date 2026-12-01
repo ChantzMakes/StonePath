@@ -379,6 +379,11 @@ pub fn dispatch_binary(cmd: &str, args: &serde_json::Value) -> Option<Result<Vec
                 .map_err(|e| format!("bad arguments: {e}"))
                 .and_then(|a| crate::jobs::paths(a.id)),
         ),
+        "model_mesh" => Some(
+            serde_json::from_value::<JobArgs>(args.clone())
+                .map_err(|e| format!("bad arguments: {e}"))
+                .and_then(|a| crate::models::mesh(a.id)),
+        ),
         _ => None,
     }
 }
@@ -416,6 +421,8 @@ pub fn dispatch(cmd: &str, args: serde_json::Value) -> Result<serde_json::Value,
         "generate_start" => ser(crate::jobs::start(de(args)?)?),
         "generate_status" => ser(crate::jobs::status(de::<JobArgs>(args)?.id)?),
         "generate_cancel" => ser(crate::jobs::cancel(de::<JobArgs>(args)?.id)?),
+        "model_import_start" => ser(crate::models::start(de(args)?)),
+        "model_import_status" => ser(crate::models::status(de::<JobArgs>(args)?.id)?),
         "parse_sender_profile" => {
             let a: NamedTextArgs = de(args)?;
             ser(parse_sender_profile(&a.text, &a.name))

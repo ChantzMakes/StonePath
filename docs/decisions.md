@@ -616,3 +616,59 @@ operation has a numeric `id` (`OpCommon.id`):
   a roving tab stop. The step 1 rule "click handlers only on real buttons and inputs" now
   also allows `role="treeitem"` and `role="option"`: both are the ARIA patterns for these
   widgets and are fully keyboard-operable.
+
+## D53 — Model import, placement and the R3F viewport (M2 redesign, step 3)
+
+- **Crate `stonepath-model`** reads STL (`stl_io`), OBJ (`tobj`, never loads `.mtl`), 3MF
+  (`zip` + `quick-xml`; the model part is found through `_rels/.rels`, item and component
+  transforms are applied) and, behind the `step` feature, STEP through OCCT
+  (`opencascade-sys` raw bindings, `builtin` OCCT 7.8.1). The core crate stays free of
+  OCCT.
+- **Faces and edges.** STEP keeps the B-rep: ids come from `TopExp::MapShapes` (map order
+  − 1), each face is triangulated with its location applied and reversed faces flipped,
+  and edges are sampled with `TangentialDeflection`. A mesh gets faces by growing
+  coplanar triangles (normal within `FACE_NORMAL_TOL_DEG` 0.5°, plane within
+  `FACE_PLANE_TOL` 0.005 mm, the step 4 values) and feature edges where the dihedral angle
+  exceeds `MESH_EDGE_ANGLE_DEG` 20°, one edge id per face pair.
+- **Deflection.** Linear 0.01 mm (`STEP_LINEAR_DEFLECTION`). The plan's 0.5° angular
+  deflection is not applied: the binding's `BRepMesh_IncrementalMesh` constructor takes
+  only the linear value (OCCT's default angular 0.5 rad then applies). At 0.01 mm linear
+  the chord error already bounds the facet size on the radii we machine; revisit if the
+  binding exposes the angular argument.
+- **Display mesh** goes to the UI as one binary buffer ("SPM1": counts, f32 positions and
+  normals, u32 indices, u32 face per triangle, f32 edge segments, u32 edge per segment).
+  Vertices are split per face so flat shading is exact and a face's vertices are its
+  own. Imports run on a worker thread and are polled, like generation (D50).
+- **Units.** 3MF and STEP units come from the file. STL and OBJ ask (mm or inch; the last
+  answer is remembered) and the model records `units_assumed`.
+- **Placement convention.** A rotation puts the chosen "up" (an axis, or a picked face's
+  outward normal) on +Z, then a Z shift puts the model top at Z 0, as a drawing's top is.
+  X and Y are kept, so a model already the right way up keeps its coordinates. The
+  setup stores the 4×4 transform (column-major), the placed model box and the stock mode
+  (relative allowances, or a fixed block with the model's position in it);
+  `setup.stock` is the resolved block, so everything downstream is unchanged. A model
+  the project references is loaded again from its path on open; a changed hash warns.
+- **Viewport** is React Three Fiber, Z up, rendering on demand. Two cameras
+  (perspective and orthographic) share three's `OrbitControls` (left button free for
+  picking; middle orbits, right pans, Shift+right orbits; zoom to cursor), and switching
+  keeps the apparent size. Picking is a raycast against a `three-mesh-bvh` BVH built with
+  `indirect: true`, so a hit's triangle index names its face; edges are hit as lines
+  within 6 px, not behind the surface; points snap to a triangle corner within 12 px.
+  "Loops" picks the boundary loop of the face under the cursor through the clicked edge.
+  Highlights are small overlay meshes, not colour-buffer uploads, so a 1M-triangle model
+  is never re-sent to the GPU on hover. Toolpaths are one `LineSegments` per operation
+  and move kind (thin lines; `LineSegments2` is left until wide lines are needed). The
+  view cube is CSS 3D over the canvas, so its labels are real text in theme colours.
+- **`opencascade-sys` is vendored** (`vendor/opencascade-sys`, `[patch.crates-io]` in
+  both workspaces). 0.3.0 does not compile with MSVC against its own OCCT 7.8: there
+  `Handle_X` is a class derived from `opencascade::handle<X>`, not a typedef, so
+  `unique_ptr<Handle_X>(new opencascade::handle<X>(…))` fails (C2440). The copy builds
+  `new Handle_X(…)` instead, which every compiler accepts; `STONEPATH.md` there records
+  the change. Vendoring also fixes the header path on Windows: the crate adds its parent
+  directory as an include path and its bridges include `opencascade-sys/include/…`,
+  which the registry's `opencascade-sys-0.3.0` folder never matched (`cxx-build`'s own
+  symlink fallback needs Developer Mode). No junction or `CXXFLAGS` is needed. OCCT
+  builds once (about 25 minutes) into the shared target directory. The app's `step` feature is off by
+  default so ordinary builds and CI stay fast; build the desktop app with
+  `--features step` to read STEP files (without it, a STEP import says so and suggests
+  STL or 3MF).

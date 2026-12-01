@@ -5,7 +5,7 @@
 // downloads.
 
 import type { ToolLibrary } from "./library";
-import type { Estimate, GenerateResponse, ImportResult, Issue, Machine, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
+import type { Box3, Estimate, GenerateResponse, ImportResult, Issue, Machine, ModelKind, Outline, Profile, Project, SimFrame, SimInfo } from "./model";
 
 export interface Imported {
   name: string;
@@ -64,6 +64,34 @@ export interface JobStatus {
   report: JobReport | null;
 }
 
+/** Where a model file comes from (stonepath-app models::Source). */
+export type ModelSource = { path: string } | { name: string; bytes: number[] };
+export type ModelUnits = "mm" | "inch";
+
+/** The backend's ModelInfo (stonepath-model). */
+export interface ModelInfo {
+  name: string;
+  hash: string;
+  kind: ModelKind;
+  units: string;
+  units_assumed: boolean;
+  bbox: Box3;
+  face_count: number;
+  edge_count: number;
+  triangle_count: number;
+}
+
+export interface ModelImportStatus {
+  id: number;
+  state: "running" | "done" | "failed";
+  /** What it is doing, for the progress line. */
+  stage: string;
+  error: string | null;
+  info: ModelInfo | null;
+  /** Saved in the project: a full path (desktop) or the file name (browser). */
+  path: string;
+}
+
 export interface Backend {
   readonly kind: "tauri" | "browser";
   importDxf(assumeInch: boolean): Promise<Imported | null>;
@@ -95,6 +123,13 @@ export interface Backend {
   /** Pick a profile file (an exported .cncprofile.json); null if cancelled. */
   importSenderProfile(): Promise<SenderProfile | null>;
   setTitle(title: string): void;
+  /** Ask for a model file; null if cancelled. */
+  pickModel(): Promise<ModelSource | null>;
+  /** Start reading a model off the UI thread; returns the import id. */
+  modelImportStart(source: ModelSource, units: ModelUnits): Promise<number>;
+  modelImportStatus(id: number): Promise<ModelImportStatus>;
+  /** A finished import's display mesh (models/mesh.ts decodes it). */
+  modelMesh(id: number): Promise<ArrayBuffer>;
 }
 
 function isTauri(): boolean {
@@ -127,6 +162,13 @@ async function tauriBackend(): Promise<Backend> {
     stonesenderProfiles: () => invoke("stonesender_profiles"),
     importSenderProfile: () => invoke("import_sender_profile"),
     setTitle: (title) => void win.setTitle(title).catch(() => {}),
+    async pickModel() {
+      const path = await invoke<string | null>("pick_model");
+      return path ? { path } : null;
+    },
+    modelImportStart: (source, units) => invoke("model_import_start", { args: { ...source, units } }),
+    modelImportStatus: (id) => invoke("model_import_status", { id }),
+    modelMesh: (id) => invoke<ArrayBuffer>("model_mesh", { id }),
   };
 }
 
@@ -243,6 +285,14 @@ function browserBackend(): Backend {
       return call<SenderProfile>("parse_sender_profile", { text: await f.text(), name: f.name });
     },
     setTitle: (title) => (document.title = title),
+    async pickModel() {
+      const f = await pickFile(".step,.stp,.stl,.3mf,.obj");
+      if (!f) return null;
+      return { name: f.name, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) };
+    },
+    modelImportStart: (source, units) => call("model_import_start", { ...source, units }),
+    modelImportStatus: (id) => call("model_import_status", { id }),
+    modelMesh: (id) => callBinary("model_mesh", { id }),
   };
 }
 

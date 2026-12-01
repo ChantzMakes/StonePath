@@ -243,3 +243,52 @@ select.ss-input { font-family: var(--font-sans); font-size: var(--type-body-size
 .sp-messages .sp-msg-op { height: auto; padding: 0 var(--space-1); font-weight: 600; }
 .sp-code-scroll .ss-code-line[role="option"] { cursor: pointer; }
 .sp-code-scroll .ss-code-line[aria-selected="true"] { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+
+/* ------------------------------------------------------- 3D viewport ---- */
+.sp-viewport-inner { position: absolute; inset: 0; }
+.sp-viewport-inner canvas { display: block; outline: none; }
+.sp-view-toolbar {
+  position: absolute; top: var(--space-3); left: var(--space-3); right: 180px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); pointer-events: none;
+}
+.sp-view-toolbar > * { pointer-events: auto; }
+.sp-view-legend {
+  position: absolute; left: var(--space-3); right: var(--space-3); bottom: calc(var(--space-2) + 24px);
+  display: flex; flex-wrap: wrap; gap: var(--space-1); pointer-events: none;
+}
+.sp-view-legend > * { pointer-events: auto; }
+.sp-view-legend .legend {
+  display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2);
+  background: color-mix(in srgb, var(--surface-raised) 88%, transparent); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); font-size: var(--type-label-size); cursor: pointer;
+}
+.sp-view-legend .legend input { accent-color: var(--brand); margin: 0; }
+.sp-view-legend .swatch { width: 14px; height: 3px; border-radius: 1px; }
+.sp-view-hint {
+  position: absolute; bottom: var(--space-2); left: var(--space-3); right: var(--space-3); margin: 0; color: var(--ink-muted);
+  font-size: var(--type-label-size); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+}
+
+.sp-viewcube { position: absolute; top: var(--space-3); right: var(--space-3); display: grid; justify-items: center; gap: var(--space-1); }
+.sp-viewcube-stage { position: relative; transform-style: preserve-3d; }
+.sp-viewcube-face {
+  position: absolute; left: 50%; top: 50%; display: grid; place-items: center; padding: 0;
+  backface-visibility: hidden; background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  border: 1px solid var(--line-strong); color: var(--ink); font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.sp-viewcube-face:hover, .sp-viewcube-face:focus-visible { background: var(--brand-soft); border-color: var(--brand); outline: none; }
+.sp-viewcube-triad { position: absolute; left: -64px; bottom: 18px; pointer-events: none; font-size: 10px; font-weight: 700; }
+.sp-viewcube-iso {
+  height: 24px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface-raised) 88%, transparent); color: var(--ink); font-size: var(--type-label-size); cursor: pointer;
+}
+.sp-viewcube-iso:hover { border-color: var(--brand); }
+.sp-view-request { color: var(--brand); font-weight: 600; }
+
+/* ------------------------------------------------- models & placement ---- */
+.sp-model-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.sp-model-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.sp-stock-mode { display: grid; gap: var(--space-2); }
+.sp-stock-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.sp-stock-field { display: grid; grid-template-columns: auto auto; align-items: center; gap: 2px var(--space-1); }
+.sp-stock-field > .sp-note { grid-column: 1 / -1; }

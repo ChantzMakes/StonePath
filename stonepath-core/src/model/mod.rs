@@ -4,10 +4,12 @@
 //! how values are displayed and how import/export converts.
 
 mod machine;
+mod model3d;
 mod op;
 mod tool;
 
 pub use machine::*;
+pub use model3d::*;
 pub use op::*;
 pub use tool::*;
 
@@ -27,6 +29,9 @@ pub struct Project {
     pub tools: Vec<Tool>,
     #[serde(default)]
     pub geometry: Vec<Profile>,
+    /// Imported 3D models (M2 redesign step 3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<ModelRef>,
     /// Motion limits for the cycle-time estimate; `None` until the user
     /// enters them (rapid time is then unknown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +80,7 @@ impl Default for Project {
             setups: Vec::new(),
             tools: Vec::new(),
             geometry: Vec::new(),
+            models: Vec::new(),
             machine: None,
         }
     }
@@ -122,8 +128,14 @@ pub enum Shape {
 pub struct Setup {
     pub name: String,
     pub wcs_origin: WcsOrigin,
+    /// The picked WCS zero, for [`WcsOrigin::Point`], in setup coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wcs_point: Option<P3>,
     pub stock: Stock,
     pub post: PostConfig,
+    /// The 3D model this setup machines and how it is held (step 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<ModelPlacement>,
     #[serde(default)]
     pub operations: Vec<Operation>,
 }
@@ -139,6 +151,12 @@ pub enum WcsOrigin {
     StockBottomFrontLeft,
     /// The drawing's own origin (model top = Z 0).
     ModelOrigin,
+    /// Top of the placed 3D model, min X, min Y corner of its box.
+    ModelTopFrontLeft,
+    /// Top of the placed 3D model, XY center of its box.
+    ModelTopCenter,
+    /// A picked point or vertex ([`Setup::wcs_point`]).
+    Point,
 }
 
 /// Rectangular stock block, positioned in model coordinates.

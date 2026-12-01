@@ -9,8 +9,11 @@
 // place or setup.
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
-import type { Project, Tool } from "../model";
+import type { ModelRef, Project, Tool } from "../model";
+import { importModel } from "../models/importer";
+import { useModels, type ModelEntry } from "../models/store";
 import { openMenu, type MenuEntry } from "../ui/Menu";
+import { attempt } from "../ui/toast";
 import {
   NEW_OP_TYPES,
   addSetupFrom,
@@ -24,14 +27,14 @@ import {
   rename,
   toggleSuppress,
 } from "./actions";
-import { findOp } from "./commands";
+import { findOp, setModelVisible } from "./commands";
 import { OP_KINDS } from "./opkinds";
 import { generate } from "./generate";
 import { STATUS_VIEW, allStatuses, type OpStatus } from "./status";
 import { useProject, type Selection } from "./store";
 import { legacy } from "./bridge";
 
-type Kind = "project" | "models" | "drawing" | "tools" | "tool" | "setups" | "setup" | "op";
+type Kind = "project" | "models" | "drawing" | "model" | "tools" | "tool" | "setups" | "setup" | "op";
 
 interface Row {
   key: string;
@@ -48,6 +51,7 @@ interface Row {
   index?: number;
   opId?: number;
   toolId?: number;
+  modelId?: number;
   status?: OpStatus;
 }
 
@@ -65,13 +69,34 @@ export function toolLabel(t: Tool): string {
   return `T${t.number} ${round(t.diameter)} mm ${TOOL_SHORT[t.kind.type]}`;
 }
 
-function buildRows(p: Project, name: string, open: Set<string>, st: Record<number, OpStatus>): Row[] {
+function modelMeta(m: ModelRef, e: ModelEntry | undefined): string {
+  const kind = m.kind === "Brep" ? "solid" : "mesh";
+  if (!e || e.state === "loading") return `${kind}, loading…`;
+  if (e.state === "failed") return `${kind}, not loaded`;
+  return kind;
+}
+
+function buildRows(p: Project, name: string, open: Set<string>, st: Record<number, OpStatus>, loaded: Record<number, ModelEntry>): Row[] {
   const rows: Row[] = [];
   const add = (r: Row) => rows.push(r);
   const shown = (k: string) => open.has(k);
   add({ key: "project", level: 1, kind: "project", label: name, parent: null, children: true, sel: { kind: "none" } });
   if (!shown("project")) return rows;
-  add({ key: "models", level: 2, kind: "models", label: "Models", parent: "project", children: p.geometry.length > 0, sel: { kind: "models" } });
+  add({ key: "models", level: 2, kind: "models", label: "Models", parent: "project", children: p.geometry.length > 0 || (p.models ?? []).length > 0, sel: { kind: "models" } });
+  if (shown("models"))
+    for (const m of p.models ?? [])
+      add({
+        key: `model:${m.id}`,
+        level: 3,
+        kind: "model",
+        label: m.name,
+        title: m.path,
+        meta: modelMeta(m, loaded[m.id]),
+        parent: "models",
+        children: false,
+        sel: { kind: "model", id: m.id },
+        modelId: m.id,
+      });
   if (shown("models") && p.geometry.length)
     add({
       key: "drawing",
@@ -169,6 +194,7 @@ export function FeatureTree({ name }: { name: string }) {
   const gen = useProject((s) => s.gen);
   const job = useProject((s) => s.job);
   const outlinesHidden = useProject((s) => s.outlinesHidden);
+  const loaded = useModels((s) => s.entries);
   const current = job?.current ?? null;
   const st = useMemo(() => allStatuses(project, gen, new Set(current ? [current] : [])), [project, gen, current]);
   const [open, setOpen] = useState<Set<string>>(() => new Set(["project", "models", "tools", "setups", "setup:0"]));
@@ -182,7 +208,7 @@ export function FeatureTree({ name }: { name: string }) {
       return n;
     });
   }, [project.setups.length]);
-  const rows = useMemo(() => buildRows(project, name, open, st), [project, name, open, st]);
+  const rows = useMemo(() => buildRows(project, name, open, st, loaded), [project, name, open, st, loaded]);
   const [focus, setFocus] = useState("project");
   const [editing, setEditing] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ key: string; where: "before" | "after" | "into" } | null>(null);
@@ -296,8 +322,17 @@ export function FeatureTree({ name }: { name: string }) {
         { label: "New tool…", onSelect: () => useProject.getState().select({ kind: "newtool" }) },
         { label: "Tool library…", onSelect: () => legacy.openLibrary() },
       );
+    } else if (r.kind === "model") {
+      const m = p.models?.find((x) => x.id === r.modelId);
+      items.push(
+        { label: "Import model…", onSelect: () => void importModel() },
+        { label: "Show in view", checked: !!m?.visible, onSelect: () => m && toggleModel(m) },
+        "separator",
+        { label: "Remove", shortcut: "Del", onSelect: () => void deleteSelected(r.sel!) },
+      );
     } else if (r.kind === "models" || r.kind === "drawing") {
       items.push(
+        { label: "Import model…", onSelect: () => void importModel() },
         { label: "Import DXF…", onSelect: () => legacy.importDxf() },
         {
           label: "Show drawing",
@@ -352,6 +387,7 @@ export function FeatureTree({ name }: { name: string }) {
         break;
       case "Delete":
         if (r.sel && (r.kind === "op" || r.kind === "setup" || r.kind === "tool")) void deleteSelected(actOn(r)!);
+        else if (r.kind === "model") void deleteSelected(r.sel!);
         break;
       case "ContextMenu":
       case "F10": {
@@ -465,6 +501,16 @@ export function FeatureTree({ name }: { name: string }) {
                 <span className="ss-tree-name">{r.label}</span>
               )}
               {r.meta && editing !== r.key && <span className="ss-tree-meta">{r.meta}</span>}
+              {r.kind === "model" && (
+                <EyeButton
+                  shown={!!project.models?.find((m) => m.id === r.modelId)?.visible}
+                  what={r.label}
+                  onToggle={() => {
+                    const m = project.models?.find((x) => x.id === r.modelId);
+                    if (m) toggleModel(m);
+                  }}
+                />
+              )}
               {r.kind === "models" && (
                 <button
                   type="button"
@@ -487,6 +533,29 @@ export function FeatureTree({ name }: { name: string }) {
         })}
       </div>
     </div>
+  );
+}
+
+function toggleModel(m: ModelRef) {
+  attempt(() => useProject.getState().exec(`${m.visible ? "Hide" : "Show"} ${m.name}`, (q) => setModelVisible(q, m.id, !m.visible)));
+}
+
+function EyeButton(props: { shown: boolean; what: string; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="sp-eye"
+      tabIndex={-1}
+      aria-pressed={props.shown}
+      title={props.shown ? `Hide ${props.what} in the view` : `Show ${props.what} in the view`}
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onToggle();
+      }}
+    >
+      <span aria-hidden="true">{props.shown ? "◉" : "◌"}</span>
+      <span className="sp-visually-hidden">{props.shown ? "Shown" : "Hidden"}</span>
+    </button>
   );
 }
 

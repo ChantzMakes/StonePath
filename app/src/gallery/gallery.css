@@ -13,3 +13,7 @@ html, body { overflow: auto; }
 .gl-code { height: 200px; display: grid; }
 .gl-tree { max-width: 320px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .gl-inspector { max-width: 360px; max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); }
+.gl-viewport { position: relative; height: 150px; background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.gl-viewport .sp-view-toolbar { right: var(--space-3); }
+.gl-viewport .sp-view-legend { bottom: var(--space-2); }
+.gl-viewport-cube { height: 140px; width: 220px; }

@@ -177,8 +177,10 @@ fn session_paths() -> (Setup, Vec<Tool>, Vec<Toolpath>) {
     let setup = Setup {
         name: "s".into(),
         wcs_origin: crate::model::WcsOrigin::StockTopFrontLeft,
+        wcs_point: None,
         stock: stock(),
         post: Default::default(),
+        placement: None,
         operations: vec![],
     };
     let ball = Tool {

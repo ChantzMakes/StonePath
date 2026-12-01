@@ -70,6 +70,26 @@ pub fn from_clipper(v: i64) -> f64 {
     v as f64 / CLIPPER_SCALE
 }
 
+// ---------------------------------------------------- 3D models (M2 step 3) ----
+
+/// Mesh vertices closer than this are merged on import (welding), mm.
+pub const MESH_WELD_TOL: f64 = 1.0e-5;
+
+/// Triangles belong to the same flat face when their normals differ by less
+/// than this angle (degrees) and they lie within `FACE_PLANE_TOL` of the
+/// face's plane (M2 plan, step 4 face analysis).
+pub const FACE_NORMAL_TOL_DEG: f64 = 0.5;
+pub const FACE_PLANE_TOL: f64 = 0.005;
+
+/// A mesh edge between two faces is drawn (and pickable) when the faces
+/// meet at more than this angle, degrees. Lower, and every facet of a
+/// tessellated cylinder would get a line.
+pub const MESH_EDGE_ANGLE_DEG: f64 = 20.0;
+
+/// STEP triangulation for display: max chord deviation, mm. (The OCCT
+/// binding takes no angular deflection; see decision D53.)
+pub const STEP_LINEAR_DEFLECTION: f64 = 0.01;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -30,6 +30,7 @@ import { legacy } from "./bridge";
 import { addTool, createSetup, editOp, editSetup, editTool, findOp, setGeometryRefs, toolUsers } from "./commands";
 import { toolLabel } from "./FeatureTree";
 import { OP_KINDS, OP_TABS, crossCheckHeights, fieldsOn, kindOf, opFormValues, type EditableType, type OpTab } from "./opkinds";
+import { ModelInspector, ModelList, SetupModelSection, pickWcsPoint } from "./ModelPanels";
 import { FEED_HINT, FEED_KEYS, setupFromForm, setupSpecs, toolSpecs } from "./specs";
 import { STATUS_VIEW } from "./status";
 import { statuses, useProject } from "./store";
@@ -55,6 +56,8 @@ export function Inspector() {
       return sel.ids.length === 1 ? <OpInspector id={sel.ids[0]} /> : <MultiOpInspector ids={sel.ids} />;
     case "models":
       return <ModelsInspector />;
+    case "model":
+      return project.models?.some((m) => m.id === sel.id) ? <ModelInspector id={sel.id} /> : null;
     default:
       return <ProjectInspector />;
   }
@@ -106,8 +109,10 @@ function ModelsInspector() {
   const warnings = useProject((s) => s.importWarnings);
   return (
     <div className="sp-insp">
-      <Head kind="Models" title={p.geometry.length ? `Drawing — ${p.geometry.length} profiles` : "No drawing yet"} />
-      <p className="sp-note">3D models come in a later step. The 2D drawing is listed in the Model workspace.</p>
+      <Head kind="Models" title={`${(p.models ?? []).length} model(s), ${p.geometry.length ? `drawing of ${p.geometry.length} profiles` : "no drawing"}`} />
+      <Label as="h3">3D models</Label>
+      <ModelList />
+      <Label as="h3">2D drawing</Label>
       <div className="sp-row">
         <Button primary={!p.geometry.length} onClick={() => legacy.importDxf()}>
           Import DXF…
@@ -132,16 +137,26 @@ function ModelsInspector() {
 
 // ----------------------------------------------------------------- setup ----
 
-const WCS: { value: WcsOrigin; label: string; at: [number, number] }[] = [
-  { value: "StockTopFrontLeft", label: "Top, front-left corner", at: [30, 70] },
-  { value: "StockTopCenter", label: "Top, centre", at: [75, 52] },
-  { value: "StockBottomFrontLeft", label: "Bottom, front-left corner", at: [30, 100] },
+type WcsChoice = { value: WcsOrigin; label: string; at: [number, number] };
+const WCS: WcsChoice[] = [
+  { value: "StockTopFrontLeft", label: "Stock top, front-left corner", at: [30, 70] },
+  { value: "StockTopCenter", label: "Stock top, centre", at: [75, 52] },
+  { value: "StockBottomFrontLeft", label: "Stock bottom, front-left corner", at: [30, 100] },
   { value: "ModelOrigin", label: "Drawing origin", at: [52, 62] },
 ];
+/** With a placed 3D model. The art marks them inside the stock's top. */
+const WCS_MODEL: WcsChoice[] = [
+  { value: "ModelTopFrontLeft", label: "Model top, front-left corner", at: [42, 64] },
+  { value: "ModelTopCenter", label: "Model top, centre", at: [80, 55] },
+  { value: "Point", label: "Picked point", at: [100, 85] },
+];
 
-/** WCS zero: a stock block with the chosen point marked, and a radio choice. */
-export function WcsPicker(props: { value: WcsOrigin; onChange: (v: WcsOrigin) => void; id: string }) {
-  const cur = WCS.find((w) => w.value === props.value) ?? WCS[0];
+/** WCS zero: a stock block with the chosen point marked, and a radio choice.
+ *  `model`: the setup holds a 3D model, so its corner, centre and a picked
+ *  point are offered too (`onPickPoint` starts picking the point). */
+export function WcsPicker(props: { value: WcsOrigin; onChange: (v: WcsOrigin) => void; id: string; model?: boolean; onPickPoint?: () => void }) {
+  const choices = props.model ? WCS.concat(WCS_MODEL) : WCS.concat(WCS_MODEL.filter((w) => w.value === props.value));
+  const cur = choices.find((w) => w.value === props.value) ?? WCS[0];
   return (
     <div className="sp-wcs">
       <svg viewBox="0 0 150 120" className="sp-wcs-art" aria-hidden="true">
@@ -149,7 +164,7 @@ export function WcsPicker(props: { value: WcsOrigin; onChange: (v: WcsOrigin) =>
         <polygon points="30,70 110,70 130,40 50,40" className="sp-art-face" />
         <polygon points="30,70 110,70 110,100 30,100" className="sp-art-side" />
         <polygon points="110,70 130,40 130,70 110,100" className="sp-art-side" />
-        {WCS.map((w) => (
+        {choices.map((w) => (
           <circle key={w.value} cx={w.at[0]} cy={w.at[1]} r={3} className="sp-art-dot" />
         ))}
         <circle cx={cur.at[0]} cy={cur.at[1]} r={6} className="sp-art-pick" />
@@ -158,7 +173,7 @@ export function WcsPicker(props: { value: WcsOrigin; onChange: (v: WcsOrigin) =>
         <path d={`M${cur.at[0]} ${cur.at[1]} v-18`} className="sp-art-axis-z" />
       </svg>
       <div role="radiogroup" aria-label="WCS zero (G54)" className="sp-wcs-choices">
-        {WCS.map((w) => (
+        {choices.map((w) => (
           <button
             key={w.value}
             type="button"
@@ -166,7 +181,7 @@ export function WcsPicker(props: { value: WcsOrigin; onChange: (v: WcsOrigin) =>
             id={`${props.id}-${w.value}`}
             aria-checked={w.value === props.value}
             className="ss-btn sp-radio"
-            onClick={() => props.onChange(w.value)}
+            onClick={() => (w.value === "Point" && props.onPickPoint ? props.onPickPoint() : props.onChange(w.value))}
           >
             {w.label}
           </button>
@@ -179,6 +194,9 @@ export function WcsPicker(props: { value: WcsOrigin; onChange: (v: WcsOrigin) =>
 function setupCommit(index: number, label: string, values: Values): string | null {
   const s = st().project.setups[index];
   const next = setupFromForm(values, s.operations);
+  // The form doesn't hold these: keep them.
+  if (s.placement) next.placement = s.placement;
+  if (s.wcs_point) next.wcs_point = s.wcs_point;
   return attempt(() => st().exec(`Edit ${s.name}: ${label}`, (p) => editSetup(p, index, next))) ? null : "Not applied";
 }
 
@@ -208,9 +226,18 @@ function SetupInspector({ index }: { index: number }) {
         <Label as="h3" id={`setup-${index}-wcs`}>
           WCS zero (G54)
         </Label>
-        <WcsPicker id={`setup-${index}-wcs`} value={s.wcs_origin} onChange={setWcs} />
+        <WcsPicker id={`setup-${index}-wcs`} value={s.wcs_origin} onChange={setWcs} model={!!s.placement} onPickPoint={() => pickWcsPoint(index)} />
+        {s.wcs_origin === "Point" && s.wcs_point && (
+          <p className="sp-note">
+            At X {round(s.wcs_point.x)} Y {round(s.wcs_point.y)} Z {round(s.wcs_point.z)} mm.{" "}
+            <button type="button" className="ss-btn ss-btn-quiet" onClick={() => pickWcsPoint(index)}>
+              Pick again
+            </button>
+          </p>
+        )}
       </section>
-      <section className="sp-insp-group" aria-labelledby={`setup-${index}-stock`}>
+      <SetupModelSection index={index} />
+      <section className="sp-insp-group" aria-labelledby={`setup-${index}-stock`} hidden={!!s.placement}>
         <Label as="h3" id={`setup-${index}-stock`}>
           Stock
         </Label>
@@ -249,10 +276,6 @@ function SetupInspector({ index }: { index: number }) {
           show={["name", "post_kind", "decimals", "spin_up_secs"]}
           onCommit={(v, key) => setupCommit(index, labelOf(key), v)}
         />
-      </section>
-      <section className="sp-insp-group">
-        <Label as="h3">Model orientation</Label>
-        <p className="sp-note">Comes with 3D model import (next step). The drawing lies in the XY plane, Z up.</p>
       </section>
     </div>
   );

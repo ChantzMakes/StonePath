@@ -82,7 +82,8 @@ const KEEP_JOBS: usize = 8;
 const CACHE_MAX: usize = 512;
 
 /// Hash of what operation `i` of setup `s` reads: the operation, its tool,
-/// the profiles it references, the units and the setup (stock, WCS, post).
+/// the profiles it references, the units and the setup (stock, WCS, post,
+/// model placement).
 /// Rest machining also reads the earlier operations, so it includes them
 /// and every tool and profile. The app's status (app/src/project/status.ts)
 /// uses the same dependencies, so editing a tool marks only the operations
@@ -106,8 +107,10 @@ pub fn input_hash(p: &Project, s: usize, i: usize) -> u64 {
         refs,
         &setup.name,
         &setup.wcs_origin,
+        &setup.wcs_point,
         &setup.stock,
         &setup.post,
+        &setup.placement,
     ))
     .unwrap_or_default()
     .hash(&mut h);

@@ -18,7 +18,7 @@ inspector that edit it. M2 redesign step 2; decisions D49–D53.
  backend job (Rust worker thread, src-tauri/src/jobs.rs)
         │ poll progress · cancel between ops · binary paths (paths.ts)
         ▼
- store.output: G-code, issues, estimate, toolpaths ──► viewer, Messages, G-code dock
+ store.output: G-code, issues, estimate, toolpaths ──► viewport, Messages, G-code dock
 ```
 
 ## Files
@@ -30,12 +30,14 @@ inspector that edit it. M2 redesign step 2; decisions D49–D53.
 | `status.ts` | Operation status, derived: an op's fingerprint (it, its tool, the profiles it reads, its setup's stock/WCS/post) against the one it was generated with. Editing a stepdown marks one op; editing a tool marks the ops using it; undo brings the old status back. |
 | `actions.ts` | What the user can do (new operation, delete with a question, duplicate, suppress, rename, drag, generate, post), with toasts. |
 | `generate.ts` | Starts a job, polls it every 60 ms for progress, cancels, decodes the result; Auto-generate (off by default) regenerates 600 ms after the last edit. |
-| `paths.ts` | Decodes the binary toolpath buffer (format v2: runs, moves, G-code line → move map, f32 vertices) into typed arrays the viewer draws without copying. |
+| `paths.ts` | Decodes the binary toolpath buffer (format v2: runs, moves, G-code line → move map, f32 vertices) into typed arrays the viewport (`src/viewport/`) draws. |
 | `files.ts` | New / Open / Open recent / Save / Save as, the unsaved-changes question, recent files. |
 | `opkinds.ts`, `specs.ts` | Field specs and builders for every operation type, setups and tools; `opFormValues` and `setupFromForm` turn a filled form into model values. |
 | `FeatureTree.tsx` | The ARIA tree: Project → Models / Tools / Setups → numbered operations. Keyboard, context menus, rename, drag to reorder or move between setups, Shift/Ctrl multi-select. |
 | `Inspector.tsx` | Properties of the selection: setup (WCS picker, stock, post), tool (shape, feeds), operation (tabs Tool · Geometry · Heights · Passes · Linking, heights diagram), and the forms for a new setup, tool or operation. |
-| `bridge.ts` | Hooks into the not-yet-ported `legacy.ts` (DXF import, tool library, simulation, viewer framing), filled in when it starts. |
+| `placement.ts` | How a setup holds a 3D model: `place` (orientation → 4×4 transform and placed box), `stockFor` / `stockModeError` (relative or fixed stock), `makePlacement`. |
+| `ModelPanels.tsx` | The model inspector, the Models list with Import, and a setup's Model section (model, which way up, Pick top face, stock); `pickWcsPoint`. |
+| `bridge.ts` | Hooks into the not-yet-ported `legacy.ts` (DXF import, tool library, simulation, framing a move; `pickProfile` for clicks on drawing outlines), filled in when it starts. |
 
 ## Rules
 

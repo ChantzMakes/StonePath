@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["stonepath-core", "stonepath-cli"]
+members = ["stonepath-core", "stonepath-cli", "stonepath-model"]
 # The Tauri app is its own workspace (decision D9).
 exclude = ["app"]
 
@@ -25,3 +25,9 @@ opt-level = 2
 
 [profile.dev.package.clipper2-rust]
 opt-level = 2
+
+# opencascade-sys 0.3.0 does not compile with MSVC against OCCT 7.8, where
+# `Handle_X` is a class rather than a typedef; the vendored copy is patched
+# (decision D53, vendor/opencascade-sys/STONEPATH.md).
+[patch.crates-io]
+opencascade-sys = { path = "vendor/opencascade-sys" }
