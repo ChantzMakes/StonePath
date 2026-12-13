@@ -165,9 +165,14 @@ pub fn start(args: StartArgs) -> Result<u64, String> {
     {
         let mut jobs = JOBS.lock().unwrap();
         let jobs = jobs.get_or_insert_with(HashMap::new);
-        // Forget the oldest finished jobs.
+        // Forget the oldest finished jobs; a running job is never dropped.
         while jobs.len() >= KEEP_JOBS {
-            let Some(&old) = jobs.keys().min() else { break };
+            let finished = jobs
+                .iter()
+                .filter(|(_, j)| j.status.lock().unwrap().state != "running")
+                .map(|(&k, _)| k)
+                .min();
+            let Some(old) = finished else { break };
             jobs.remove(&old);
         }
         jobs.insert(id, job);
@@ -395,6 +400,14 @@ mod tests {
         stonepath_core::project_from_json(&json).unwrap()
     }
 
+    /// The job store is shared: one job test at a time, so another test's
+    /// jobs never push this one's results out of it.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn wait(id: u64) -> JobStatus {
         for _ in 0..6000 {
             let s = status(id).unwrap();
@@ -409,6 +422,7 @@ mod tests {
     /// Every golden fixture posts its golden file byte for byte through a job.
     #[test]
     fn jobs_post_the_golden_files() {
+        let _one = serial();
         let core = format!("{}/../../stonepath-core/tests", env!("CARGO_MANIFEST_DIR"));
         let mut n = 0;
         for e in std::fs::read_dir(format!("{core}/golden")).unwrap() {
@@ -452,6 +466,7 @@ mod tests {
 
     #[test]
     fn runs_in_the_background_and_matches_generate() {
+        let _one = serial();
         let p = m3();
         let id = start(StartArgs {
             project: p.clone(),
@@ -560,6 +575,7 @@ mod tests {
 
     #[test]
     fn editing_a_tool_invalidates_only_the_operations_using_it() {
+        let _one = serial();
         let mut p = m3();
         // Warm the cache.
         wait(
@@ -604,6 +620,7 @@ mod tests {
 
     #[test]
     fn a_failed_operation_reports_error_and_blocks_gcode() {
+        let _one = serial();
         let mut p = m3();
         p.setups[0].operations[0].common_mut().tool_id = 999;
         let s = wait(
@@ -622,6 +639,7 @@ mod tests {
 
     #[test]
     fn cancel_stops_between_operations() {
+        let _one = serial();
         let p = m3();
         let id = start(StartArgs {
             project: p,

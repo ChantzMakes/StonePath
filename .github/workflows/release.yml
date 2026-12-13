@@ -98,6 +98,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      # The runners have CMake 4, which refuses OCCT 7.8's
+      # cmake_minimum_required below 3.5 unless told this.
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
       - uses: actions/checkout@v4
         with:
