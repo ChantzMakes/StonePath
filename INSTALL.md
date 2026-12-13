@@ -1,7 +1,8 @@
 # Installing StonePath
 
-StonePath runs on Windows 10 and 11, macOS 11 or later (Apple silicon and Intel), and
-64-bit Linux. After you install it once, it keeps itself up to date.
+StonePath runs on Windows 10 and 11 (64-bit). macOS and Linux versions are coming; the
+steps for them are below, ready for when they appear on the release page. After you
+install StonePath once, it keeps itself up to date.
 
 **Download it from the [latest release](https://github.com/ChantzMakes/StonePath/releases/latest).**
 Under **Assets**, pick the file for your computer:
@@ -9,9 +10,9 @@ Under **Assets**, pick the file for your computer:
 | Your computer | Download |
 |---|---|
 | Windows | `StonePath_…_x64-setup.exe` |
-| Mac with Apple silicon (M1, M2, M3, M4…) | `StonePath_…_aarch64.dmg` |
-| Mac with an Intel processor | `StonePath_…_x64.dmg` |
-| Linux | `StonePath_…_amd64.AppImage` (updates itself) or `StonePath_…_amd64.deb` |
+| Mac with Apple silicon (M1, M2, M3, M4…) | `StonePath_…_aarch64.dmg` (coming) |
+| Mac with an Intel processor | `StonePath_…_x64.dmg` (coming) |
+| Linux | `StonePath_…_amd64.AppImage` or `StonePath_…_amd64.deb` (coming) |
 
 Not sure which Mac you have? Open the Apple menu ▸ **About This Mac**. "Chip: Apple M…"
 means Apple silicon; "Processor: Intel…" means Intel.

@@ -7,7 +7,7 @@ StoneSender.
 ## Download
 
 **[Download the latest version](https://github.com/ChantzMakes/StonePath/releases/latest)** for
-Windows, macOS or Linux. [How to install it](INSTALL.md) (with what to click when your computer
+Windows (macOS and Linux are coming). [How to install it](INSTALL.md) (with what to click when your computer
 warns about a new app). StonePath keeps itself up to date after that.
 
 What's new in each version: [RELEASE_NOTES.md](RELEASE_NOTES.md).

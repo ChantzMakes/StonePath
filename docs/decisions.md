@@ -779,3 +779,6 @@ operation has a numeric `id` (`OpCommon.id`):
 - The AppImage is the Linux build that updates itself. With the `.deb` the app still
   says when a new version exists; if installing it from the app fails, the error and
   `INSTALL.md` point to the releases page for the new `.deb`.
+- **0.1.0 is Windows only** (owner, 2026-12-13): the macOS and Linux jobs stay in
+  `release.yml`, commented out, until their OpenCASCADE builds have been tried.
+  `INSTALL.md` keeps their steps, marked "coming".

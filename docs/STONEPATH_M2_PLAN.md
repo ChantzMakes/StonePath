@@ -233,8 +233,9 @@ a Download section at the top of `README.md`. For the maintainer: `RELEASING.md`
 **Acceptance**
 - Vitest: the check, the install with progress and restart, quiet and manual failures,
   and the wording.
-- The Release workflow builds all four installers from a tag and makes a draft release
-  with `latest.json` naming every platform.
+- The Release workflow builds the Windows installer from a tag and makes a draft
+  release with `latest.json` (0.1.0 is Windows only, decision D55; macOS and Linux follow
+  once their builds have been tried).
 - 0.1.0 installs on Windows from the downloaded `.exe` by following `INSTALL.md`, and
   opens a STEP file.
 - An installed 0.1.0 offers 0.1.1 once 0.1.1 is published, installs it and restarts
