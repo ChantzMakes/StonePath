@@ -49,7 +49,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM2NzY4QzI3M0ExRkMxNDcKUldSSHdSODZKNHgyeHEwUGFyb2dYaEJmbU9UYndVODhVUUkvR3VJbEVHN1JEeFF6bkNoVDRSODkK",
       "endpoints": [
         "https://github.com/ChantzMakes/StonePath/releases/latest/download/latest.json"
       ],

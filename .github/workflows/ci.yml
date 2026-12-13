@@ -10,6 +10,7 @@ env:
 jobs:
   check:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -21,7 +22,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # Failing tests are also posted as annotations, which GitHub shows on
+      # the run page without signing in.
+      - name: cargo test --workspace
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace 2>&1 | tee test.log || {
+            grep -E -A4 "panicked at|^error(\[|:)" test.log | head -40 | sed 's/^/::error::/'
+            exit 1
+          }
 
   app:
     runs-on: windows-latest
