@@ -168,7 +168,8 @@ jobs:
             echo "No TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret: treating the key as having no password."
           fi
           echo test > "$RUNNER_TEMP/sign-test.txt"
-          if ! npx tauri signer sign "$RUNNER_TEMP/sign-test.txt" > /dev/null 2> "$RUNNER_TEMP/sign-err.txt"; then
+          # --password given even when empty: with no terminal the tool can't ask.
+          if ! npx tauri signer sign --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$RUNNER_TEMP/sign-test.txt" > /dev/null 2> "$RUNNER_TEMP/sign-err.txt"; then
             echo "::error::The signing key is readable but couldn't sign: $(head -c 300 "$RUNNER_TEMP/sign-err.txt" | tr '\r\n' '  '). Check TAURI_SIGNING_PRIVATE_KEY_PASSWORD."
             exit 1
           fi
