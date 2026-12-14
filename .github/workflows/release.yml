@@ -165,8 +165,7 @@ jobs:
             exit 1
           fi
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
-            echo "::error::The TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is empty or missing. Add it under Settings > Secrets and variables > Actions > Repository secrets, with exactly that name."
-            exit 1
+            echo "No TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret: treating the key as having no password."
           fi
           echo test > "$RUNNER_TEMP/sign-test.txt"
           if ! npx tauri signer sign "$RUNNER_TEMP/sign-test.txt" > /dev/null 2> "$RUNNER_TEMP/sign-err.txt"; then
