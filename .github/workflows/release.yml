@@ -123,6 +123,9 @@ jobs:
         with:
           workspaces: app/src-tauri
           key: release-${{ matrix.target }}
+          # Keep the compiled OpenCASCADE even when a later step (signing,
+          # upload) fails, so a retry doesn't rebuild it for half an hour.
+          cache-on-failure: true
 
       - uses: actions/setup-node@v4
         with:
