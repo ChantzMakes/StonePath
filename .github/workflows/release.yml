@@ -136,6 +136,38 @@ jobs:
       - run: npm ci
         working-directory: app
 
+      # Check the update signing key before the long build, and say what is
+      # wrong where it shows without signing in. Never prints the key.
+      - name: Check the update signing key
+        shell: bash
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          k="$TAURI_SIGNING_PRIVATE_KEY"
+          if [ -z "$k" ]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is empty or missing."
+            exit 1
+          fi
+          first=$(printf %s "$k" | tr -d '\r\n ' | base64 -d 2>/dev/null | head -n 1)
+          case "$first" in
+            "untrusted comment:"*) ;;
+            *)
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY is not the text of stonepath.key: it is ${#k} characters long (the key file is 348) and doesn't decode to a minisign key. Paste the file's contents again."
+              exit 1 ;;
+          esac
+          if [ "${#k}" != "$(printf %s "$k" | tr -d '\r\n ' | wc -c | tr -d ' ')" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY has spaces or line breaks in it. Paste the key file's contents as one line."
+            exit 1
+          fi
+          echo test > "$RUNNER_TEMP/sign-test.txt"
+          if ! npx tauri signer sign "$RUNNER_TEMP/sign-test.txt" > /dev/null 2> "$RUNNER_TEMP/sign-err.txt"; then
+            echo "::error::The signing key is readable but couldn't sign: $(head -c 300 "$RUNNER_TEMP/sign-err.txt" | tr '\r\n' '  '). Check TAURI_SIGNING_PRIVATE_KEY_PASSWORD."
+            exit 1
+          fi
+          echo "The signing key and its password work."
+
       - uses: actions/download-artifact@v4
         with:
           name: notes
