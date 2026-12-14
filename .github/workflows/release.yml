@@ -164,6 +164,10 @@ jobs:
             echo "::error::TAURI_SIGNING_PRIVATE_KEY has spaces or line breaks in it. Paste the key file's contents as one line."
             exit 1
           fi
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is empty or missing. Add it under Settings > Secrets and variables > Actions > Repository secrets, with exactly that name."
+            exit 1
+          fi
           echo test > "$RUNNER_TEMP/sign-test.txt"
           if ! npx tauri signer sign "$RUNNER_TEMP/sign-test.txt" > /dev/null 2> "$RUNNER_TEMP/sign-err.txt"; then
             echo "::error::The signing key is readable but couldn't sign: $(head -c 300 "$RUNNER_TEMP/sign-err.txt" | tr '\r\n' '  '). Check TAURI_SIGNING_PRIVATE_KEY_PASSWORD."
