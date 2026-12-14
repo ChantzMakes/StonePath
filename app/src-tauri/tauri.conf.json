@@ -49,7 +49,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM2NzY4QzI3M0ExRkMxNDcKUldSSHdSODZKNHgyeHEwUGFyb2dYaEJmbU9UYndVODhVUUkvR3VJbEVHN1JEeFF6bkNoVDRSODkK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZGMDA1NDUyNzAyQUMxMEYKUldRUHdTcHdVbFFBL3pqVUlodGFRYWJVZ1ZsN25CT1lUUHBjWTJvMWZ1dEwxbkpLK25OVnFGaWsK",
       "endpoints": [
         "https://github.com/ChantzMakes/StonePath/releases/latest/download/latest.json"
       ],

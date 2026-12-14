@@ -7,7 +7,7 @@
 #
 # Secrets (Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY           the update signing key (tauri signer generate)
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password, if it has one (ours has none)
 # The installers themselves are not code-signed yet; INSTALL.md says how to
 # open them. Certificates can be added to the build step's env later.
 

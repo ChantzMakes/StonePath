@@ -10,18 +10,22 @@ Updates are signed with a key pair. The app ships with the public key
 (`plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`). The private key stays
 with you and in a GitHub secret.
 
-1. Make the key, choosing a password when asked:
+1. Make the key. StonePath's key has no password (decision D55): a password
+   typed into a terminal prompt and into a GitHub secret can differ invisibly,
+   and the release build can't ask for one.
 
    ```powershell
    cd app
-   npx tauri signer generate -w "$HOME\.tauri\stonepath.key"
+   npx tauri signer generate --ci -w "$HOME\.tauri\stonepath.key"
    ```
 
 2. Put the contents of `stonepath.key.pub` into `plugins.updater.pubkey`.
 3. In GitHub ▸ the repo ▸ **Settings ▸ Secrets and variables ▸ Actions**, add:
-   - `TAURI_SIGNING_PRIVATE_KEY`: the contents of `stonepath.key`
-   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password
-4. Back up `stonepath.key` and its password somewhere safe (a password manager).
+   - `TAURI_SIGNING_PRIVATE_KEY`: the contents of `stonepath.key`, copied on the
+     same PC with `Get-Content "$HOME\.tauri\stonepath.key" -Raw | Set-Clipboard`
+   - no password secret (a key with a password would also need
+     `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`)
+4. Back up `stonepath.key` somewhere safe and private (a password manager).
    **If the key is lost, installed copies can never be updated again**; everyone would
    have to download a new installer by hand.
 

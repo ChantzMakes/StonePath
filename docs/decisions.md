@@ -782,3 +782,9 @@ operation has a numeric `id` (`OpCommon.id`):
 - **0.1.0 is Windows only** (owner, 2026-12-13): the macOS and Linux jobs stay in
   `release.yml`, commented out, until their OpenCASCADE builds have been tried.
   `INSTALL.md` keeps their steps, marked "coming".
+- **The update key has no password** (owner, 2026-12-14). The first key had one, and
+  the release build kept getting a different password from the GitHub secret than the
+  one that worked in the terminal, though both looked the same. A passwordless key
+  removes that step; the key lives only in the `TAURI_SIGNING_PRIVATE_KEY` secret and
+  the owner's backup. The release first checks that the key can sign, in about a
+  minute, so a bad secret no longer costs a full build.
