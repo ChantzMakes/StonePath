@@ -150,7 +150,10 @@ jobs:
             echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is empty or missing."
             exit 1
           fi
-          first=$(printf %s "$k" | tr -d '\r\n ' | base64 -d 2>/dev/null | head -n 1)
+          # No `| head` here: bash runs with pipefail, and head closing the
+          # pipe early would end the script without a message.
+          decoded=$(printf %s "$k" | tr -d '\r\n ' | base64 -d 2>/dev/null) || decoded=""
+          first="${decoded%%$'\n'*}"
           case "$first" in
             "untrusted comment:"*) ;;
             *)
